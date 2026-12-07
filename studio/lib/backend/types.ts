@@ -7,6 +7,12 @@
 
 import type {
   Candidate,
+  DeckAbout,
+  DeckOverview,
+  Proposal,
+  ExportFormat,
+  ExportResult,
+  Session,
   Flavor,
   FlavorDetail,
   FlavorSummary,
@@ -43,6 +49,10 @@ export interface Backend {
   /** Whether `window.open` of a preview makes sense (standalone yes, sandboxed no). */
   readonly canOpenExternal: boolean;
 
+  /** What this user may do. Hosts that authenticate themselves answer `edit`
+   * and enforce their own grants; the UI only hides what would be refused. */
+  session(): Promise<Session>;
+
   // --- library (canonical files) ---
   slides(): Promise<SlideSummary[]>;
   slideDetail(name: string): Promise<SlideDetail>;
@@ -59,6 +69,22 @@ export interface Backend {
   getFlavor(name: string): Promise<FlavorDetail>;
   saveFlavor(name: string, flavor: Flavor, css: string | null): Promise<FlavorDetail>;
   build(playlist: string, flavor?: string): Promise<{ name: string; output_dir: string; html_path: string }>;
+  /** Every deck with derived facts (languages, reuse, git dates) and its [about]. */
+  decks(): Promise<DeckOverview[]>;
+  /** Set (string) or remove (null) [about] fields of one deck. */
+  updateAbout(file: string, set: Record<string, string | null>): Promise<{ about: DeckAbout; problems: string[] }>;
+  /** Changes assistants propose; keeping applies one, reverting discards it. */
+  proposals(): Promise<Proposal[]>;
+  keepProposal(id: string): Promise<unknown>;
+  revertProposal(id: string): Promise<unknown>;
+  /** Write one zone's text into the slide file that owns it (409 if `base` is stale). */
+  editZone(
+    slide: string,
+    zone: string,
+    edit: { value: string; base: string; lang?: string; flavor?: string },
+  ): Promise<SlideDetail>;
+  /** A saved deck as a PDF or PowerPoint download. */
+  exportDeck(playlist: string, format: ExportFormat, opts?: { flavor?: string; lang?: string }): Promise<ExportResult>;
 
   // --- derived (ADR-0011 primitives; computed by the core, never stored) ---
   zones(slide: string, opts?: { layout?: string; flavor?: string; lang?: string }): Promise<ZoneDocument>;
@@ -72,7 +98,7 @@ export interface Backend {
   deleteMedia(path: string, force?: boolean): Promise<{ deleted: string }>;
 
   // --- previews (always the real renderer's output) ---
-  previewSlide(slide: string, opts?: { flavor?: string; layout?: string; bust?: number }): Promise<Preview>;
+  previewSlide(slide: string, opts?: { flavor?: string; layout?: string; lang?: string; bust?: number }): Promise<Preview>;
   previewDeck(playlist: string, flavor?: string): Promise<Preview>;
   previewLayout(layout: string, flavor?: string): Promise<Preview>;
   previewSample(flavor: string, bust?: number): Promise<Preview>;

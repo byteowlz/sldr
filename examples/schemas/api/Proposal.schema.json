@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Proposal",
+  "description": "One pending suggestion.",
+  "type": "object",
+  "properties": {
+    "actor": {
+      "description": "Who suggests it (\"deck facts · vllm-sr/d3-lite\").",
+      "type": "string"
+    },
+    "confidence": {
+      "description": "The suggester's own confidence (0..1), when it has one. Not a guarantee.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "double"
+    },
+    "created": {
+      "description": "Seconds since the Unix epoch, assigned when filed.",
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
+    },
+    "id": {
+      "description": "Assigned when filed.",
+      "type": "string",
+      "default": ""
+    },
+    "reason": {
+      "description": "Why, in a sentence the reviewer can check.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "description": "Set `[about]` fields of one deck (playlist file stem).",
+      "type": "object",
+      "properties": {
+        "deck": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "deck_about"
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "deck",
+        "set"
+      ]
+    }
+  ],
+  "required": [
+    "actor"
+  ]
+}

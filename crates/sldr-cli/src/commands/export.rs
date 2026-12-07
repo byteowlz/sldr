@@ -937,23 +937,20 @@ fn bake_mermaid(
     let png_path = dir.path().join("diagram.png");
     std::fs::write(&html_path, harness)?;
 
-    let status = std::process::Command::new(browser)
-        .args([
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--hide-scrollbars",
-            "--default-background-color=00000000",
-            "--force-device-scale-factor=2",
-            "--window-size=2400,1600",
-            "--virtual-time-budget=8000",
-        ])
-        .arg(format!("--screenshot={}", png_path.display()))
-        .arg(format!("file://{}", html_path.display()))
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .context("failed to launch browser for diagram render")?;
+    let mut cmd = std::process::Command::new(browser);
+    cmd.args([
+        "--headless=new",
+        "--no-sandbox",
+        "--disable-gpu",
+        "--hide-scrollbars",
+        "--default-background-color=00000000",
+        "--force-device-scale-factor=2",
+        "--window-size=2400,1600",
+        "--virtual-time-budget=8000",
+    ])
+    .arg(format!("--screenshot={}", png_path.display()))
+    .arg(format!("file://{}", html_path.display()));
+    let status = super::browser::run(cmd, "rendering a diagram")?.status;
     if !status.success() || !png_path.exists() {
         anyhow::bail!("browser did not produce a diagram image");
     }
@@ -1174,25 +1171,23 @@ fn export_pdf(html: &str, output_path: &std::path::Path) -> Result<()> {
         let url = format!("http://127.0.0.1:{port}/?print");
         println!("  {} Rendering PDF...", ">".cyan());
 
-        let out = tokio::process::Command::new(&browser)
-            .args([
-                "--headless",
-                "--disable-gpu",
-                "--no-sandbox",
-                "--run-all-compositor-stages-before-draw",
-                "--virtual-time-budget=5000",
-                &format!("--print-to-pdf={}", output_path.display()),
-                "--print-to-pdf-no-header",
-                &url,
-            ])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .output()
-            .await
-            .context("Failed to run headless browser")?;
+        let mut cmd = std::process::Command::new(&browser);
+        cmd.args([
+            "--headless",
+            "--disable-gpu",
+            "--no-sandbox",
+            "--run-all-compositor-stages-before-draw",
+            "--virtual-time-budget=5000",
+            &format!("--print-to-pdf={}", output_path.display()),
+            "--print-to-pdf-no-header",
+            &url,
+        ]);
+        // Bounded: a print that never finishes is killed (trx-6ztt).
+        let out = tokio::task::spawn_blocking(move || super::browser::run(cmd, "printing the PDF")).await?;
 
         // Abort the server
         server_handle.abort();
+        let out = out?;
 
         // Verify the PDF was actually written — Chrome can exit 0 yet write
         // nothing (e.g. a sandbox/permission denial on the output path), so
@@ -1266,23 +1261,20 @@ fn export_pptx(html: &str, slide_count: usize, output_path: &std::path::Path) ->
             let url = format!("http://127.0.0.1:{port}/#{i}");
             let img_path = temp_dir.path().join(format!("slide_{i}.png"));
 
-            let status = tokio::process::Command::new(&browser)
-                .args([
-                    "--headless=new",
-                    "--disable-gpu",
-                    "--no-sandbox",
-                    "--force-device-scale-factor=1",
-                    window,
-                    "--hide-scrollbars",
-                    "--virtual-time-budget=3000",
-                    &format!("--screenshot={}", img_path.display()),
-                    &url,
-                ])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .await
-                .with_context(|| format!("Failed to screenshot slide {i}"))?;
+            let mut cmd = std::process::Command::new(&browser);
+            cmd.args([
+                "--headless=new",
+                "--disable-gpu",
+                "--no-sandbox",
+                "--force-device-scale-factor=1",
+                window,
+                "--hide-scrollbars",
+                "--virtual-time-budget=3000",
+                &format!("--screenshot={}", img_path.display()),
+                &url,
+            ]);
+            let what = format!("capturing slide {i}");
+            let status = tokio::task::spawn_blocking(move || super::browser::run(cmd, &what)).await??.status;
 
             if !status.success() {
                 anyhow::bail!("Chrome screenshot failed for slide {i}");
@@ -1303,109 +1295,9 @@ fn export_pptx(html: &str, slide_count: usize, output_path: &std::path::Path) ->
     Ok(())
 }
 
-/// Find Chrome/Chromium binary (respects CHROME_BIN env var)
+/// The browser exports render with (see `browser.rs`).
 fn find_browser() -> Result<PathBuf> {
-    // Check CHROME_BIN environment variable first
-    if let Ok(chrome_bin) = std::env::var("CHROME_BIN") {
-        let path = PathBuf::from(&chrome_bin);
-        if path.exists() {
-            return Ok(path);
-        }
-    }
-
-    let mut candidates: Vec<&str> = vec![
-        "chromium",
-        "chromium-browser",
-        "google-chrome",
-        "google-chrome-stable",
-    ];
-    #[cfg(unix)]
-    candidates.extend(["/usr/bin/chromium", "/usr/bin/google-chrome"]);
-    candidates.extend([
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-        "/Applications/Arc.app/Contents/MacOS/Arc",
-        "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
-        "microsoft-edge",
-    ]);
-    // Per-user installs on macOS.
-    let user_apps: Vec<String> = std::env::var_os("HOME").map(PathBuf::from).map(|h| {
-        ["Google Chrome.app/Contents/MacOS/Google Chrome", "Chromium.app/Contents/MacOS/Chromium",
-         "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Brave Browser.app/Contents/MacOS/Brave Browser"]
-            .iter().map(|rel| h.join("Applications").join(rel).to_string_lossy().into_owned()).collect()
-    }).unwrap_or_default();
-    candidates.extend(user_apps.iter().map(String::as_str));
-
-    for candidate in &candidates {
-        let path = PathBuf::from(candidate);
-        // Check if it's an absolute path that exists
-        if path.is_absolute() && path.exists() {
-            return Ok(path);
-        }
-        // Check if it's in PATH
-        if let Ok(output) = std::process::Command::new("which")
-            .arg(candidate)
-            .output()
-        {
-            if output.status.success() {
-                let found = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if !found.is_empty() {
-                    return Ok(PathBuf::from(found));
-                }
-            }
-        }
-    }
-
-    // Browsers installed by tooling rather than the system package manager
-    // (Playwright, agent-browser) — newest build first.
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        for pattern in [
-            (".cache/ms-playwright", "chromium-", &["chrome-linux64/chrome", "chrome-linux/chrome"][..]),
-            ("Library/Caches/ms-playwright", "chromium-", &[
-                "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
-                "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
-            ][..]),
-            (".agent-browser/browsers", "chrome-", &["chrome", "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"][..]),
-        ] {
-            if let Some(found) = newest_tool_browser(&home.join(pattern.0), pattern.1, pattern.2) {
-                return Ok(found);
-            }
-        }
-    }
-    for name in ["brave", "brave-browser"] {
-        if let Ok(output) = std::process::Command::new("which").arg(name).output() {
-            let found = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if output.status.success() && !found.is_empty() {
-                return Ok(PathBuf::from(found));
-            }
-        }
-    }
-
-    anyhow::bail!(
-        "No Chrome/Chromium browser found (looked in PATH, /Applications, ~/Applications, \
-         Playwright and agent-browser caches). Install Chrome, Chromium, Edge or Brave, \
-         or set CHROME_BIN to the browser executable."
-    );
-}
-
-/// `<dir>/<prefix>*/<rel>` for the highest-sorting version directory.
-fn newest_tool_browser(dir: &Path, prefix: &str, rels: &[&str]) -> Option<PathBuf> {
-    let mut versions: Vec<PathBuf> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(prefix)))
-        .collect();
-    versions.sort_by_key(|p| {
-        // Compare dotted/numeric versions numerically ("chrome-152.0" > "chrome-148.0").
-        p.file_name()
-            .and_then(|n| n.to_str())
-            .map(|n| n[prefix.len()..].split(['.', '-']).map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>())
-            .unwrap_or_default()
-    });
-    versions.iter().rev().flat_map(|v| rels.iter().map(move |r| v.join(r))).find(|p| p.is_file())
+    super::browser::find()
 }
 
 fn allocate_port() -> Result<u16> {

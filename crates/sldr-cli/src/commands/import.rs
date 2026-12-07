@@ -132,15 +132,4 @@ fn render_markdown(slide: &ImportedSlide, body: &str) -> String {
     fm
 }
 
-/// Quote a YAML scalar when it could be misread (colons, leading specials);
-/// otherwise emit it bare.
-pub(crate) fn yaml_value(s: &str) -> String {
-    let needs_quote = s.contains([':', '#', '\n', '\r'])
-        || s.starts_with(['-', '[', '{', '*', '&', '!', '|', '>', '\'', '"', '@', '`'])
-        || s.trim() != s;
-    if needs_quote {
-        format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r"))
-    } else {
-        s.to_string()
-    }
-}
+pub(crate) use sldr_renderer::edit::yaml_value;

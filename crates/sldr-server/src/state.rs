@@ -5,12 +5,17 @@ use std::sync::Arc;
 use anyhow::Result;
 use sldr_core::config::Config;
 
+use crate::export::Exporter;
 use crate::preview::PreviewManager;
 
 #[derive(Clone)]
 pub struct SldrState {
     pub config: Arc<Config>,
     pub preview: PreviewManager,
+    /// Runs `sldr export` for PDF/PPTX downloads.
+    pub exporter: Exporter,
+    /// Where assistants' proposals wait for review (`<data_dir>/proposals`).
+    pub proposals_dir: std::path::PathBuf,
 }
 
 impl SldrState {
@@ -18,6 +23,8 @@ impl SldrState {
         Self {
             config: Arc::new(config),
             preview: PreviewManager::new(),
+            exporter: Exporter::discover(),
+            proposals_dir: sldr_core::proposal::default_dir(),
         }
     }
 

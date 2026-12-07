@@ -4,6 +4,10 @@
   "description": "Configuration schema for sldr presentation playlists (playlist.toml)",
   "type": "object",
   "properties": {
+    "about": {
+      "description": "What the deck is for: when and where it is presented, by and for\nwhom (`[about]`). Authored facts, all optional; see `sldr playlist about`.",
+      "$ref": "#/$defs/DeckAbout"
+    },
     "default_lang": {
       "description": "Default language for slides with in-file language blocks\n(`::lang:xx::`). A suggestion, not identity — the build's --lang\ntakes precedence.",
       "type": [
@@ -68,6 +72,61 @@
     "name"
   ],
   "$defs": {
+    "DeckAbout": {
+      "description": "Facts about a deck that only its author knows (`[about]` in the playlist).",
+      "type": "object",
+      "properties": {
+        "audience": {
+          "description": "Who it is for.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category": {
+          "description": "A free category used to group decks.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client": {
+          "description": "The client or project it was made for. Private library data: keep it\nout of anything published.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "date": {
+          "description": "When it is (or was) presented, `YYYY-MM-DD`. A TOML date is accepted too.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occasion": {
+          "description": "The event or reason: a conference, a workshop, a customer meeting.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner": {
+          "description": "Who presents it or is responsible for it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "`draft`, `presented` or `archived`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
     "RenderOpts": {
       "description": "Presentation rendering configuration\n\nSerialized as the `[render]` table of a playlist (the legacy\n`[slidev_config]` key is still read for older playlist.toml files).\nControls transition style, aspect ratio, and other rendering options for\nthe self-contained HTML output.",
       "type": "object",

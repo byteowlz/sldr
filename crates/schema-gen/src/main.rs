@@ -115,6 +115,8 @@ fn generate_api_schemas(dir: &PathBuf) {
         ("Hit", schema_for!(sldr_core::find::Hit)),
         ("MediaIndex", schema_for!(sldr_core::media::MediaIndex)),
         ("SlideMetadata", schema_for!(sldr_core::slide::SlideMetadata)),
+        ("DeckOverview", schema_for!(sldr_core::deck::DeckOverview)),
+        ("Proposal", schema_for!(sldr_core::proposal::Proposal)),
     ];
     for (name, schema) in entries {
         let path = dir.join(format!("{name}.schema.json"));

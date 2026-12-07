@@ -1,69 +1,79 @@
-# sldr studio (frontend)
+# sldr Studio (frontend)
 
-A standalone web UI for sldr — manage the slide library, build decks, and inspect
-flavors/layouts — talking to the `sldr-server` HTTP API (ADR-0009). Built to
-mirror Oqto's stack (React 19 + Vite + Tailwind 4 + React Query) so it ports into
-Oqto as an app later with no restyle.
+A web UI for sldr built on the r3 design study (Design Studio
+`sldr/classic-editor-r3`): document tabs, one command row, an Edit view and an
+Assemble view, and a side panel with Slide, Languages, Assistant and Review.
+It talks to the `sldr-server` API (ADR-0009), writes only canonical files, and
+runs standalone or inside Oqto. `cargo build` never touches it.
 
-This is a **satellite**: it writes only canonical files via the API, and it is
-entirely separate from the Rust workspace — `cargo build` never touches it.
-
-## Develop
+## Run it
 
 ```bash
-# 1. run the API (from the repo root)
-SLDR_API_TOKEN=dev sldr-server          # listens on :4100
-
-# 2. run the dev server (proxies /api -> :4100)
-bun install
-bun dev                                 # http://localhost:5173
+just studio                       # build, then serve Studio + API on 127.0.0.1:4100
+SLDR_TLS=1 just studio 0.0.0.0:4100
 ```
 
-## Build + serve standalone (the "phone via my server" deployment)
+Set `SLDR_API_TOKEN` (and optionally `SLDR_ASSEMBLE_TOKEN`, `SLDR_VIEW_TOKEN`)
+first. HTTPS is required off-localhost: browsers treat a tailnet name over
+plain HTTP as insecure. `SLDR_TLS=1` makes and reuses a self-signed pair;
+`SLDR_TLS_CERT`/`SLDR_TLS_KEY` use a real one.
 
-```bash
-bun run build                           # -> studio/dist
+Development: `SLDR_API_TOKEN=dev sldr-server` and `bun dev` (proxies `/api`).
 
-# sldr-server serves the SPA at / and the API under /api on one origin:
-SLDR_API_TOKEN=<token> \
-SLDR_STUDIO_DIR=studio/dist \
-SLDR_SERVER_ADDR=0.0.0.0:4100 \
-SLDR_TLS=1 \
-sldr-server
-```
+## What it does
 
-Then open `https://<host>:4100` over Tailscale from any device, accept the
-certificate once, and enter the token.
+- **Library:** every presentation as a card with its first slide, date,
+  occasion, owner, category, audience, the languages it exists in (complete
+  or partial), size, reuse and last change. Search and sort by them.
+- **Edit:** the slide as the renderer draws it. Click a title, subtitle, body
+  or column; the Slide panel names the line it writes (`title in intro.md`,
+  `translations.de.title`, `the content text of the de block`) and saves it
+  there. Layouts are chosen from previews of the same slide in each layout.
+  Paste or drop an image to add it beside the slide.
+- **Shared slides:** a change to a slide that several decks use asks where it
+  applies. **Everywhere** writes the shared file; **Only in this deck** copies
+  the slide for this deck first. A file changed since it was opened is never
+  overwritten.
+- **Languages:** the content language is chosen in the command row; a slide
+  with no version in it is shown read-only in its own language.
+- **Assemble:** the working deck beside other decks or a library search.
+  Inserting adds a reference to the same slide file. Deck details (date,
+  occasion, owner, audience, status, category, client) are edited here.
+- **Export:** PDF and PowerPoint downloads made by `sldr export` on the
+  server; regions that become pictures in PowerPoint are reported.
+- **Assistant and Review:** assistants never write files. They file
+  proposals (`sldr proposal add`, e.g. `tools/deck-facts`); a person keeps or
+  reverts each one in Review or with `sldr proposal keep|revert`.
 
-**HTTPS is required off-localhost.** Browsers treat `localhost` as a secure
-context but not a tailnet hostname over plain HTTP, and the editor relies on
-APIs that need one — over HTTP it hangs. `SLDR_TLS=1` generates a self-signed
-pair once (under the sldr data dir, `tls/`), covering `localhost`, the
-machine's hostnames and its non-loopback IPv4s, and reuses it on every start
-so the one-time acceptance sticks. Bring your own with `SLDR_TLS_CERT` and
-`SLDR_TLS_KEY` (e.g. a `tailscale cert` pair) to skip the warning entirely.
+## Share with colleagues
 
-## Layout (ADR-0011)
+| Token | Role | May |
+|---|---|---|
+| `SLDR_VIEW_TOKEN` | view only | browse, preview, download PDF/PPTX |
+| `SLDR_ASSEMBLE_TOKEN` | assemble | also save and build decks, set deck details, keep proposals |
+| `SLDR_API_TOKEN` | edit | also change slides, media, flavors and layouts |
 
-- `lib/backend/` — the one interface every section talks to, with two
-  implementations: `http.ts` (sldr-server, bearer token — standalone) and
-  `oqto.ts` (the Oqto app SDK: host-run operations, one id per method, previews
-  returned as HTML for `srcdoc` frames). `index.tsx` picks one at startup and
-  provides `useBackend()`; `preview.ts` wraps previews in react-query so
-  `SlideFrame` can render a URL or HTML alike. Sections never know which
-  backend they run on.
-- `lib/api.ts` + `lib/api-types.ts` — the HTTP client and the TypeScript types
-  generated from the Rust models (`bun run types`; never hand-edit the latter).
-- `lib/docs/store.ts` — open documents (tabs): playlists, slides, layouts,
-  flavors, with dirty flags. The only state the studio owns; persisted per user
-  in localStorage, never a file the CLI can see.
-- `src/sections/compose/` — the composer split into Browser (library rail),
-  Stage (real render + source drawer), Strip (timeline), Inspector (frontmatter,
-  where-used, activity) and the `useDeck` hook (reference-only deck edits).
-- `src/sections/*` — Composer, Layouts, Flavors: orchestration only.
-- `src/App.tsx` — the standalone shell (token gate, nav, theme). Inside Oqto the
-  host authenticates, so the gate is skipped.
+Colleagues open the URL and paste their token; the bar shows **View only** or
+**Assemble** when their role is limited, and the server refuses anything
+beyond it (403). Tokens are shared per role, not personal accounts: keep the
+library in git. Serve only a library you may share, on a network you trust.
+Inside Oqto the host authenticates instead.
 
-Rules: every question the UI asks is a core function first (CLI + API), the
-studio never ranks, resolves or diffs; no secure-context-only browser APIs
-without a fallback (plain HTTP on a tailnet must keep working).
+## Layout
+
+- `src/studio/` the Studio: `Studio.tsx` (data and context), `TabsBar`,
+  `CommandBar`, `EditView` (rail, stage, regions), `Inspector` (side panel),
+  `AssembleView`, `StartView`, `DeckCard`, `Dialogs`, `Proposals`. Hooks in
+  `use*.ts`; `share.ts` is the shared-slide scope flow.
+- `src/styles/r3.css` the r3 study's CSS scoped to `.r3`, ported once from
+  design-studio `8f6f37e`, with Studio additions at the end;
+  `src/styles/oqto-tokens.css` is a copy of the generated Oqto tokens (copy
+  again, never edit). Fonts: `public/fonts/byteowlz2/` (OFL, see LICENSES.txt).
+- `src/sections/Flavors.tsx`, `Layouts.tsx` the flavor and layout editors,
+  reached from Library in the tab bar.
+- `lib/backend/` the one interface: `http.ts` (sldr-server) and `oqto.ts`
+  (Oqto app operations, one id per method). `lib/api-types.ts` is generated
+  from the Rust models (`just studio-types`).
+
+Rules: every question the UI asks is a core function first (CLI + API); the
+Studio never ranks, resolves or diffs; only the server writes files.

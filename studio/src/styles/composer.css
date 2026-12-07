@@ -215,6 +215,10 @@
 .sl-viewport {
   position: relative;
   display: grid;
+  /* One track the size of the stage: the slide's percentage width resolves
+     against the stage, not against the 1280px iframe inside it. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   container-type: size;
   padding: 18px 24px;
@@ -255,40 +259,6 @@
   color: var(--sl-muted);
   border-bottom: 1px solid var(--sl-border);
 }
-
-/* overlay code editor */
-.sl-code { position: relative; flex: 1; min-height: 0; }
-.sl-code-pre,
-.sl-code-ta {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  padding: 10px 14px;
-  font-family: var(--font-mono, "JetBrains Mono", monospace);
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: pre;
-  overflow: auto;
-  tab-size: 2;
-  border: none;
-}
-.sl-code-pre { pointer-events: none; color: var(--sl-fg); }
-.sl-code-ta {
-  background: transparent;
-  color: transparent;
-  caret-color: var(--sl-fg);
-  resize: none;
-  outline: none;
-}
-.sl-code-ta::selection { background: color-mix(in oklab, var(--sl-primary) 30%, transparent); color: transparent; }
-
-.tok-section { color: var(--sl-tok-section); font-weight: 700; }
-.tok-key { color: var(--sl-tok-key); }
-.tok-str { color: var(--sl-tok-str); }
-.tok-num { color: var(--sl-tok-num); }
-.tok-comment { color: var(--sl-tok-comment); font-style: italic; }
-.tok-punct { color: var(--sl-muted); }
-.tok-marker { color: var(--sl-intent); font-weight: 700; }
 
 /* ===== side panel (inspector + activity) ===== */
 .sl-side-head {

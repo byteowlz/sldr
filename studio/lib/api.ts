@@ -4,7 +4,10 @@
 
 import type {
   Candidate,
+  DeckAbout,
+  DeckOverview,
   Hit,
+  Proposal,
   LayoutUsage,
   MediaIndex,
   SlideUsage,
@@ -123,11 +126,42 @@ export function samplePreviewUrl(flavor: string, bust?: number) {
 }
 
 /** URL for a single-slide preview thumbnail (auto-fits to the iframe). */
-export function slidePreviewUrl(slide: string, flavor?: string, layout?: string) {
+export function slidePreviewUrl(slide: string, flavor?: string, layout?: string, lang?: string) {
   const t = encodeURIComponent(getToken());
   const f = flavor ? `&flavor=${encodeURIComponent(flavor)}` : "";
   const l = layout ? `&layout=${encodeURIComponent(layout)}` : "";
-  return `/api/preview/slide?slide=${encodeURIComponent(slide)}&token=${t}${f}${l}`;
+  const g = lang ? `&lang=${encodeURIComponent(lang)}` : "";
+  return `/api/preview/slide?slide=${encodeURIComponent(slide)}&token=${t}${f}${l}${g}`;
+}
+
+/** What the caller's token may do on a shared Studio. */
+export type Role = "view" | "assemble" | "edit";
+export interface Session {
+  role: Role;
+  /** Whether the server checks tokens at all. */
+  authenticated: boolean;
+  version: string;
+}
+
+/** A downloaded deck. `fidelity` counts PowerPoint report findings per
+ * disposition (e.g. `baked`: regions that became pictures). */
+export interface ExportResult {
+  blob: Blob;
+  fileName: string;
+  fidelity: Record<string, number> | null;
+}
+export type ExportFormat = "pdf" | "pptx";
+
+/** The human part of a server error (`{"error": "..."}`), else the text. */
+export function errorText(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e);
+  try {
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (parsed.error) return parsed.error;
+  } catch {
+    // not JSON
+  }
+  return raw;
 }
 
 /** URL for a full-deck (playlist) preview — the real presenter. */
@@ -250,4 +284,62 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ playlist, flavor }),
     }),
+  /** Every deck with what the library knows about it (languages, reuse, dates, [about]). */
+  decks: () => req<{ decks: DeckOverview[] }>("/decks").then((r) => r.decks),
+  /** Set (string) or remove (null) a deck's [about] fields; others stay. */
+  updateAbout: (file: string, set: Record<string, string | null>) =>
+    req<{ about: DeckAbout; problems: string[] }>(`/decks/${encodeURIComponent(file)}/about`, {
+      method: "PUT",
+      body: JSON.stringify({ set }),
+    }),
+  /** Changes assistants propose, waiting for a person. */
+  proposals: () => req<{ proposals: Proposal[] }>("/proposals").then((r) => r.proposals),
+  /** Apply a proposal to the library. */
+  keepProposal: (id: string) => req<unknown>(`/proposals/${encodeURIComponent(id)}/keep`, { method: "POST" }),
+  /** Discard a proposal; nothing is written. */
+  revertProposal: (id: string) => req<unknown>(`/proposals/${encodeURIComponent(id)}/revert`, { method: "POST" }),
+  /** The caller's role. Servers older than roles answer 404: full access. */
+  session: async (): Promise<Session> => {
+    try {
+      return await req<Session>("/session");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return { role: "edit", authenticated: false, version: "" };
+      throw e;
+    }
+  },
+  /** Write one region's text into the file that owns it. `base` is the file
+   * the edit was made against; a changed file answers 409 and writes nothing. */
+  editZone: (
+    slide: string,
+    zone: string,
+    edit: { value: string; base: string; lang?: string; flavor?: string },
+  ) =>
+    req<SlideDetail>(`/slides/${encodeURIComponent(slide)}/zones/${encodeURIComponent(zone)}`, {
+      method: "PUT",
+      body: JSON.stringify(edit),
+    }),
+  /** Download a saved deck as PDF or PowerPoint, rendered by `sldr export`. */
+  exportDeck: async (
+    playlist: string,
+    format: ExportFormat,
+    opts?: { flavor?: string; lang?: string },
+  ): Promise<ExportResult> => {
+    const p = new URLSearchParams({ format });
+    if (opts?.flavor) p.set("flavor", opts.flavor);
+    if (opts?.lang) p.set("lang", opts.lang);
+    const res = await fetch(`/api/export/${encodeURIComponent(playlist)}?${p.toString()}`, {
+      headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new ApiError(res.status, await res.text());
+    const disposition = res.headers.get("content-disposition") ?? "";
+    const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? `${playlist}.${format}`;
+    const summary = res.headers.get("x-sldr-fidelity");
+    let fidelity: Record<string, number> | null = null;
+    try {
+      fidelity = summary ? (JSON.parse(summary) as Record<string, number>) : null;
+    } catch {
+      fidelity = null;
+    }
+    return { blob: await res.blob(), fileName, fidelity };
+  },
 };

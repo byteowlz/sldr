@@ -6,10 +6,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useBackend } from "./index";
 import type { Preview } from "./types";
 
-export function useSlidePreview(slide: string | null, opts?: { flavor?: string; layout?: string; bust?: number }) {
+export function useSlidePreview(
+  slide: string | null,
+  opts?: { flavor?: string; layout?: string; lang?: string; bust?: number },
+) {
   const b = useBackend();
   return useQuery<Preview>({
-    queryKey: ["preview", "slide", b.id, slide, opts?.flavor ?? null, opts?.layout ?? null, opts?.bust ?? 0],
+    queryKey: ["preview", "slide", b.id, slide, opts?.flavor ?? null, opts?.layout ?? null, opts?.lang ?? null, opts?.bust ?? 0],
     queryFn: () => b.previewSlide(slide!, opts),
     enabled: !!slide,
     staleTime: Infinity,

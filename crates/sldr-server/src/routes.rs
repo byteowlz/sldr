@@ -29,14 +29,14 @@ use crate::models::{
 use crate::state::SldrState;
 
 #[derive(Debug)]
-struct ApiError {
+pub(crate) struct ApiError {
     status: StatusCode,
     message: String,
     details: Option<serde_json::Value>,
 }
 
 impl ApiError {
-    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+    pub(crate) fn new(status: StatusCode, message: impl Into<String>) -> Self {
         Self {
             status,
             message: message.into(),
@@ -44,8 +44,7 @@ impl ApiError {
         }
     }
 
-    #[allow(dead_code)]
-    fn with_details(mut self, details: serde_json::Value) -> Self {
+    pub(crate) fn with_details(mut self, details: serde_json::Value) -> Self {
         self.details = Some(details);
         self
     }
@@ -61,13 +60,14 @@ impl IntoResponse for ApiError {
     }
 }
 
-type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
+pub(crate) type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
 
 pub fn router(state: SldrState) -> Router {
     Router::new()
         .route("/slides", get(list_slides).post(create_slide))
         .route("/slides/{name}", get(get_slide).put(update_slide))
         .route("/slides/{name}/zones", get(get_slide_zones))
+        .route("/slides/{name}/zones/{zone}", put(crate::editing::edit_zone))
         .route("/slides/{name}/usage", get(get_slide_usage))
         .route("/slides/{name}/layout-candidates", get(get_layout_candidates))
         .route("/usage", get(get_usage_index))
@@ -83,6 +83,12 @@ pub fn router(state: SldrState) -> Router {
         .route("/layouts/{name}/usage", get(get_layout_usage))
         .route("/layouts/{name}/zones", put(update_layout_zones))
         .route("/build", post(build_presentation))
+        .route("/export/{playlist}", get(crate::export::export_deck))
+        .route("/decks", get(crate::decks::list_decks))
+        .route("/decks/{file}/about", put(crate::decks::update_about))
+        .route("/proposals", get(crate::proposals::list).post(crate::proposals::add))
+        .route("/proposals/{id}/keep", post(crate::proposals::keep))
+        .route("/proposals/{id}/revert", post(crate::proposals::revert))
         .route("/preview/sample", get(preview_sample))
         .route("/preview/slide", get(preview_slide))
         .route("/preview/deck", get(preview_deck))
@@ -150,33 +156,50 @@ async fn get_slide_zones(
     let slides = SlideCollection::load_from_dir(&state.config.slide_dir())
         .map_err(to_api_error("Failed to load slides"))?;
     let slide = resolve_slide_ref(&state.config, &slides, &name)?;
+    let doc = zone_document_for(&state, &slides, &slide, q.layout, q.flavor, q.lang.as_deref())?;
+    Ok(Json(doc))
+}
 
+/// The zone document for one slide as the editor sees it. Shared by the
+/// overlay (`GET .../zones`) and the write route, so a write is checked
+/// against exactly the regions and owners the user was shown.
+pub(crate) fn zone_document_for(
+    state: &SldrState,
+    slides: &SlideCollection,
+    slide: &Slide,
+    layout: Option<String>,
+    flavor: Option<String>,
+    lang: Option<&str>,
+) -> Result<sldr_renderer::ZoneDocument, ApiError> {
     let mut registry = sldr_renderer::LayoutRegistry::builtin();
     for dir in state.config.layout_dirs() {
         let _ = registry.load_dir(&dir);
     }
-    let layout_name = q
-        .layout
+    let layout_name = layout
         .or_else(|| slide.metadata.layout.clone())
         .unwrap_or_else(|| "default".to_string());
     let layout = registry
         .get(&layout_name)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, format!("Layout not found: {layout_name}")))?;
-    let layout_builtin = resolve_layout_source(&state, &layout.name).map(|(_, b)| b).unwrap_or(true);
+    let layout_builtin = resolve_layout_source(state, &layout.name).map(|(_, b)| b).unwrap_or(true);
 
-    let flavor_name = q.flavor.unwrap_or_else(|| state.config.config.default_flavor.clone());
+    let flavor_name = flavor.unwrap_or_else(|| state.config.config.default_flavor.clone());
     let flavor = FlavorCollection::load_from_dirs(&state.config.flavor_dirs())
         .ok()
         .and_then(|c| c.find(&flavor_name).cloned());
 
     let opts = sldr_renderer::ZoneOpts {
-        lang: q.lang.as_deref(),
-        default_lang: "en",
+        lang,
+        default_lang: DEFAULT_LANG,
         layout_builtin,
-        layout_used_by: Some(sldr_core::usage::slides_using_layout(&layout.name, &slides).len()),
+        layout_used_by: Some(sldr_core::usage::slides_using_layout(&layout.name, slides).len()),
     };
-    Ok(Json(sldr_renderer::zone_document(&slide, layout, flavor.as_ref(), &opts)))
+    Ok(sldr_renderer::zone_document(slide, layout, flavor.as_ref(), &opts))
 }
+
+/// The deck default language the editor resolves zones in (matches the
+/// zone document's long-standing default).
+pub(crate) const DEFAULT_LANG: &str = "en";
 
 #[derive(Debug, Deserialize)]
 struct CandidatesQuery {
@@ -524,6 +547,7 @@ async fn create_playlist(
         slides: payload.slides,
         flavor: payload.flavor,
         default_lang: None,
+        about: Default::default(),
         render: payload.render,
     };
 
@@ -565,17 +589,8 @@ async fn update_playlist(
     Ok(Json(json!({ "name": playlist.name })))
 }
 
-/// A playlist's file: `<name>.toml`, else the file whose `name` field is
-/// `name` (a file may be named differently from the playlist inside it).
 fn find_playlist_path(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
-    let direct = dir.join(format!("{name}.toml"));
-    if direct.is_file() {
-        return Some(direct);
-    }
-    fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
-        p.extension().is_some_and(|e| e == "toml")
-            && Playlist::load(p).is_ok_and(|pl| pl.name == name)
-    })
+    sldr_core::deck::playlist_path(dir, name)
 }
 
 /// Carry a leading schema directive (`#:schema …` or `"$schema" = …`) from
@@ -896,8 +911,15 @@ async fn preview_slide(
         .map_err(to_api_error("Failed to load flavors"))?;
     let flavor = flavors.find(flavor_name).cloned().unwrap_or_default();
 
+    // `?lang=` renders the slide in one language, the way an export would.
+    let languages: Vec<String> = params
+        .get("lang")
+        .filter(|l| !l.is_empty())
+        .map(|l| vec![l.to_lowercase()])
+        .unwrap_or_default();
     let cfg = RenderConfig {
         transition: "none".to_string(),
+        languages,
         ..Default::default()
     };
     let mut renderer = HtmlRenderer::new(cfg).add_flavor(flavor);
@@ -1133,7 +1155,7 @@ fn layout_category(source: &str) -> Option<String> {
 
 /// Resolve a layout's source: a library file overrides the built-in. Returns
 /// `(source, is_builtin)`.
-fn resolve_layout_source(state: &SldrState, name: &str) -> Option<(String, bool)> {
+pub(crate) fn resolve_layout_source(state: &SldrState, name: &str) -> Option<(String, bool)> {
     for dir in state.config.layout_dirs() {
         let path = dir.join(format!("{name}.html"));
         if path.is_file() {
@@ -1242,7 +1264,7 @@ async fn update_layout_zones(
     Ok(Json(layout_detail(name, new_source, false)))
 }
 
-fn to_api_error<E>(context: &'static str) -> impl FnOnce(E) -> ApiError
+pub(crate) fn to_api_error<E>(context: &'static str) -> impl FnOnce(E) -> ApiError
 where
     E: std::fmt::Display,
 {

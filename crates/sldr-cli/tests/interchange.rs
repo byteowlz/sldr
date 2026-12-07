@@ -115,6 +115,74 @@ fn fence_library(root: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[test]
+#[cfg(unix)]
+fn check_strict_reports_svg_line_without_changing_normal_check() -> anyhow::Result<()> {
+    use anyhow::ensure;
+    let tmp = tempfile::tempdir()?;
+    fence_library(tmp.path())?;
+    std::fs::write(tmp.path().join("library/slides/svg.md"),
+        "---\ntitle: Test\n---\n\n```svg\n<svg>\n<text fill='navy'/>\n</svg>\n```\n![outside](logo.svg)\n")?;
+    for strict in [false, true] {
+        let mut cmd = command(tmp.path());
+        cmd.args(["check", "fences"]);
+        if strict {cmd.arg("--strict");}
+        let result = cmd.output()?;
+        let stdout = String::from_utf8(result.stdout)?;
+        ensure!(result.status.success() != strict && stdout.contains("svg.md:7: fill: navy") && stdout.contains("svg.md:10: external SVG"), "{stdout}");
+    }
+    Ok(())
+}
+
+/// Both PPTX writers must receive the rendered strip, not its first source image.
+#[test]
+#[cfg(unix)]
+fn framed_strip_bakes_in_plain_and_master_exports() -> anyhow::Result<()> {
+    use anyhow::ensure;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    fence_library(root)?;
+    let lib = root.join("library");
+    let chrome = fake_chrome(root)?;
+    for (i, w) in [16, 21, 12].into_iter().enumerate() {
+        image::RgbImage::new(w, 10).save(lib.join(format!("slides/{i}.png")))?;
+    }
+    std::fs::write(lib.join("slides/strip.md"), "---\nlayout: framed-strip\ntitle: Strip\n---\n![A](0.png)\n![B](1.png)\n![C](2.png)\n")?;
+    std::fs::write(lib.join("playlists/strip.toml"), "name='strip'\nflavor='probe'\nslides=['strip']\n")?;
+    // Model an office template: its relationships don't use sldr's writer IDs.
+    let source = zip::ZipArchive::new(std::fs::File::open(input(root))?)?;
+    let mut template = zip::ZipWriter::new(std::fs::File::create(root.join("template.pptx"))?);
+    let mut source = source;
+    for i in 0..source.len() {
+        let mut part = source.by_index(i)?;
+        if part.name() == "ppt/_rels/presentation.xml.rels" {
+            let mut xml = String::new();
+            part.read_to_string(&mut xml)?;
+            template.start_file(part.name(), zip::write::SimpleFileOptions::default())?;
+            template.write_all(xml.replace("rIdSldrManifest", "rIdOldManifest").as_bytes())?;
+        } else { template.raw_copy_file(part)?; }
+    }
+    template.finish()?;
+    let map = root.join("map.toml");
+    std::fs::write(&map, "master='template.pptx'\n[layouts.framed-strip]\nlayout='part:ppt/slideLayouts/slideLayout1.xml'\n")?;
+    for mapped in [false, true] {
+        let mut cmd = command(root);
+        cmd.env("CHROME_BIN", &chrome).args(["export", "strip", "--format", "pptx", "--allow-lossy"]);
+        if mapped { cmd.arg("--master-map").arg(&map); }
+        let deck = root.join(format!("strip-{mapped}.pptx"));
+        let report = deck.with_extension("json");
+        let out = cmd.arg("-o").arg(&deck).arg("--report-json").arg(&report).output()?;
+        ensure!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let r: sldr_pptx::Report = serde_json::from_slice(&std::fs::read(report)?)?;
+        ensure!(r.findings.iter().any(|f| f.feature == "region_raster" && f.disposition == sldr_pptx::Disposition::Baked), "missing baked-strip finding (mapped={mapped})");
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(deck)?)?;
+        let mut xml = String::new();
+        archive.by_name("ppt/slides/slide1.xml")?.read_to_string(&mut xml)?;
+        ensure!(xml.matches("<p:pic>").count() == 1, "expected one strip picture");
+    }
+    Ok(())
+}
+
 /// trx-xcn1: a ```svg / ```html fence renders as a graphic, so native export
 /// places a reported region picture instead of printing the markup as text.
 #[test]
@@ -214,5 +282,64 @@ fn graphic_fence_that_paints_nothing_stays_reported_text() -> anyhow::Result<()>
     ensure!(parsed.findings.iter().any(|f| f.part == "ppt/slides/slide1.xml"
         && f.feature == "code_block_structure" && f.disposition == sldr_pptx::Disposition::Unsupported),
         "the unpictured fence must stay reported source text");
+    Ok(())
+}
+
+/// `sldr playlist about` writes only `[about]`; `overview --json` reports it.
+#[test]
+#[cfg(unix)]
+fn playlist_about_and_overview_round_trip() -> anyhow::Result<()> {
+    use anyhow::ensure;
+    let root = tempfile::tempdir()?;
+    fence_library(root.path())?;
+    let file = root.path().join("library/playlists/fences.toml");
+    let before = std::fs::read_to_string(&file)?;
+    let out = command(root.path())
+        .args(["playlist", "about", "fences", "--date", "2026-11-20", "--owner", "Ada", "--status", "draft", "--json"])
+        .output()?;
+    ensure!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let after = std::fs::read_to_string(&file)?;
+    ensure!(after.starts_with(before.trim_end()), "the rest of the file is untouched:\n{after}");
+    let bad = command(root.path()).args(["playlist", "about", "fences", "--status", "final"]).output()?;
+    ensure!(!bad.status.success() && std::fs::read_to_string(&file)? == after, "a bad status writes nothing");
+    let out = command(root.path()).args(["playlist", "overview", "fences", "--json"]).output()?;
+    ensure!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let decks: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    ensure!(decks[0]["about"] == serde_json::json!({ "date": "2026-11-20", "owner": "Ada", "status": "draft" }), "{}", decks[0]["about"]);
+    ensure!(decks[0]["slides"] == 4 && decks[0]["languages"][0]["language"] == "en", "{}", decks[0]);
+    Ok(())
+}
+
+/// trx-6ztt: a browser whose print never finishes is stopped at
+/// `[export] browser_timeout_seconds`; the export fails with that reason
+/// instead of blocking forever, and no browser process is left behind.
+#[test]
+#[cfg(unix)]
+fn a_hanging_pdf_print_is_stopped_and_reported() -> anyhow::Result<()> {
+    use anyhow::ensure;
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir()?;
+    fence_library(root.path())?;
+    let config = root.path().join("config/sldr/config.toml");
+    let mut text = std::fs::read_to_string(&config)?;
+    text.push_str("[export]\nbrowser_timeout_seconds = 2\n");
+    std::fs::write(&config, text)?;
+    let pids = root.path().join("pids");
+    let browser = root.path().join("stuck-browser");
+    std::fs::write(&browser, format!("#!/bin/sh\nsleep 300 &\necho $$ $! > '{}'\nwait\n", pids.display()))?;
+    std::fs::set_permissions(&browser, std::fs::Permissions::from_mode(0o755))?;
+
+    let started = std::time::Instant::now();
+    let out = command(root.path()).env("CHROME_BIN", &browser)
+        .args(["export", "fences", "--format", "pdf", "-o"]).arg(root.path().join("deck.pdf")).output()?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    ensure!(!out.status.success(), "a stuck print must fail the export");
+    ensure!(started.elapsed() < std::time::Duration::from_secs(30), "took {:?}", started.elapsed());
+    ensure!(stderr.contains("did not finish printing the PDF within 2 s"), "{stderr}");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    for pid in std::fs::read_to_string(&pids)?.split_whitespace() {
+        let alive = std::process::Command::new("kill").args(["-0", pid]).status().is_ok_and(|s| s.success());
+        ensure!(!alive, "browser process {pid} survived the timeout");
+    }
     Ok(())
 }

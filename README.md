@@ -2,6 +2,14 @@
 
 Modular markdown presentations rendered as self-contained HTML: fully offline, zero runtime services. A single Rust binary produces a presentation directory (browser-native, media as siblings) by default, one inlined HTML file with `--single-file`, or a portable `.sldr` source bundle.
 
+## Check a deck’s theme compatibility
+
+Run `sldr check <playlist>` for diagnostics, or `sldr check <playlist> --flavor <name> --strict` to fail on findings. Without a playlist, `sldr check` checks all library slides and installed flavors. Builds and exports do not run the check.
+
+Use `var(--sldr-…)` for paint in fenced SVG, including `var(--sldr-background)` for text over a solid accent. `currentColor`, `none`, `transparent`, `inherit` and local `url(#id)` paints are supported. For intentionally fixed artwork, add `data-fixed-colors="brand palette"` to its root. Separate Markdown SVG images cannot inherit the slide’s tokens.
+
+The check compares declared flavor colors against their background, including alpha blending: text needs 4.5:1; dim text, accent and secondary need 3:1; bright borders need 1.5:1. This is a token check, not an accessibility audit of the rendered slide.
+
 ## What it does
 
 sldr separates **content**, **layout**, and **style** for presentations:
@@ -120,6 +128,8 @@ sldr export my-talk --format pptx --flatten        # one screenshot per slide in
 sldr import my-talk.pptx --apply --dry-run         # what changed in PowerPoint, per slide and zone
 sldr import my-talk.pptx --apply                   # write those edits back into the original slides
 ```
+
+**Browser.** PDF, PNG and pictured regions are rendered by a headless browser: `CHROME_BIN`, else `[export] browser` in `config.toml`, else Playwright's `chrome-headless-shell` when installed (`npx playwright install chromium-headless-shell`, the most reliable choice), else Chrome, Chromium, Edge or Brave. Each browser run is stopped after `[export] browser_timeout_seconds` (default 120) and the export fails with that reason instead of waiting forever.
 
 **PowerPoint round trip.** Native export writes each slide's text as editable text boxes and its images as pictures, and records in the package which slide and zone every element came from. A slide whose layout has no PPTX zones is exported as one picture of the real render (reported, never silent). Strict mode refuses any loss; `--allow-lossy` accepts what the report lists.
 

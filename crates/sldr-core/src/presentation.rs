@@ -37,6 +37,11 @@ pub struct Playlist {
     #[serde(default)]
     pub default_lang: Option<String>,
 
+    /// What the deck is for: when and where it is presented, by and for
+    /// whom (`[about]`). Authored facts, all optional; see `sldr playlist about`.
+    #[serde(default, skip_serializing_if = "crate::deck::DeckAbout::is_empty")]
+    pub about: crate::deck::DeckAbout,
+
     /// Rendering configuration
     #[serde(default, alias = "slidev_config")]
     pub render: RenderOpts,
@@ -154,6 +159,7 @@ impl From<PlaylistInput> for Playlist {
             slides: input.slides,
             flavor: input.flavor,
             default_lang: None,
+            about: Default::default(),
             render: input.render.unwrap_or_default(),
         }
     }

@@ -253,3 +253,11 @@ serve:
 # Start the sldr server (release)
 serve-release:
     cargo run -p sldr-server --release
+
+# Export SLDR_API_TOKEN, and optionally SLDR_ASSEMBLE_TOKEN / SLDR_VIEW_TOKEN, first;
+# add SLDR_TLS=1 when ADDR is not loopback. Sharing guide: studio/README.md.
+# Build the Studio and serve it with the API on one origin
+studio ADDR="127.0.0.1:4100":
+    cd studio && bun install --frozen-lockfile && bun run build
+    cargo build --release -p sldr-cli -p sldr-server
+    SLDR_STUDIO_DIR="{{justfile_directory()}}/studio/dist" SLDR_SERVER_ADDR="{{ADDR}}" target/release/sldr-server

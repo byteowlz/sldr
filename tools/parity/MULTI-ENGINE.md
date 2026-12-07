@@ -198,6 +198,6 @@ just check-parity-real /path/probe.pptx /path/chrome.pdf /path/config.toml \
 The opt-in real lane runs the matrix and compares summary/per-slide SSIM, line and
 coordinate metrics with the separately built pinned WordCraft comparator, using
 identical Poppler executables. It writes `metric-equivalence.json`; it does not
-certify general Office compatibility. The original synthetic fixture and pinned
-provider preservation patch are documented in
-[the spike report](../../docs/pptx-spike/deckcraft-parity.md).
+certify general Office compatibility. The original synthetic fixture scripts and the pinned
+provider preservation patch are in
+[`docs/pptx-spike/deckcraft-probe/`](../../docs/pptx-spike/deckcraft-probe/headless-preservation.patch).

@@ -51,6 +51,7 @@ pub fn run(presentation: &str, slides: &str, position: Option<usize>) -> Result<
             slides: Vec::new(),
             flavor: None,
             default_lang: None,
+            about: Default::default(),
             render: sldr_core::presentation::RenderOpts::default(),
         }
     };

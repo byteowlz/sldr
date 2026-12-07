@@ -165,11 +165,11 @@ img.onerror=function(){{document.body.setAttribute('data-sldr-svg','failed')}};
 img.src='data:image/svg+xml;base64,{}';
 </script></body></html>"#, b64(bytes));
     std::fs::write(&page, html)?;
-    let out = std::process::Command::new(browser)
-        .args(["--headless=new", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=4000", "--dump-dom"])
+    let mut cmd = std::process::Command::new(browser);
+    cmd.args(["--headless=new", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=4000", "--dump-dom"])
         .arg(format!("--user-data-dir={}", dir.path().join("profile").display()))
-        .arg(format!("file://{}", page.display()))
-        .stderr(std::process::Stdio::null()).output().context("SVG decoder could not start")?;
+        .arg(format!("file://{}", page.display()));
+    let out = super::browser::run(cmd, "decoding an SVG image")?;
     if !out.status.success() || !String::from_utf8_lossy(&out.stdout).contains("data-sldr-svg=\"decoded\"") {
         bail!("SVG image was not decoded by Chrome/Chromium");
     }
@@ -191,12 +191,8 @@ pub fn screenshot(browser: &Path, html: &str, w: u32, h: u32, transparent: bool)
     if transparent {
         cmd.arg("--default-background-color=00000000");
     }
-    let status = cmd
-        .arg(format!("file://{}", page.display()))
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .context("failed to launch browser")?;
+    cmd.arg(format!("file://{}", page.display()));
+    let status = super::browser::run(cmd, "taking a screenshot")?.status;
     if !status.success() || !png.exists() {
         bail!("browser did not produce a screenshot");
     }

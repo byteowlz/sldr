@@ -84,6 +84,14 @@
       ],
       "default": null
     },
+    "source_show_url": {
+      "description": "Show the source URL as text after the label (overrides the flavor's\n`source_show_url`): provenance that survives print and PowerPoint.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "default": null
+    },
     "source_url": {
       "description": "Optional link target for `source`. When set, the source line becomes\na hyperlink (still self-contained; only resolved if the viewer clicks).",
       "type": [

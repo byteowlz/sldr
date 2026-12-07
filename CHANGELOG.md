@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Exports no longer hang when the browser does: every headless-browser run (PDF print, screenshots, diagrams) is stopped after `[export] browser_timeout_seconds` (default 120) and the export fails with the reason (trx-6ztt). Playwright's `chrome-headless-shell` is now preferred when installed, and `[export] browser` in `config.toml` chooses the browser (`CHROME_BIN` still wins).
+
+- Studio rebuilt on the r3 design (document tabs, one command row, Edit and Assemble, side panel with Slide, Languages, Assistant and Review) in the byteowlz 2 look with the Oqto colour tokens; the Board and Composer screens are replaced.
+- Studio library page: every deck as a card with date, occasion, owner, category, languages (complete or partial), size, reuse and last change; searchable and sortable.
+- Shared slides can now be changed only in the open deck: the Studio copies the slide for that deck first.
+- Layout choice from real previews of the slide in each layout; paste or drop images onto a slide.
+- `sldr proposal ls|add|keep|revert` and `/api/proposals`: assistants file proposals, people keep or revert them; nothing is written until kept.
+- `tools/deck-facts/suggest.py`: suggests deck categories and audiences with a TypeSafe decision model (dcsnmkr D3) and files them as proposals.
+
+- Studio: edit on the slide. The Studio draws the slide's regions over the real render; click a title, subtitle, body or column, type, and the text is written to the line of Markdown that holds it, in the selected content language. Stale files, flavor-owned footers and missing languages are refused rather than overwritten, and slides used in several decks say so before saving (`PUT /api/slides/{name}/zones/{zone}`).
+- Studio: download a saved deck as PDF or PowerPoint from the Export menu (`GET /api/export/{deck}`), rendered by `sldr export`, with regions that became pictures reported.
+- Studio: share one server with colleagues using optional view-only (`SLDR_VIEW_TOKEN`) and assemble (`SLDR_ASSEMBLE_TOKEN`) tokens next to the edit token; `just studio [ADDR]` builds and serves it.
+- Studio: the slide stage stays centred at every window and panel size.
+- `sldr import --apply` and the Studio editor share one set of write rules (`sldr_renderer::edit`); the zone document lists the languages a slide carries.
+
+- `sldr check [playlist] [--flavor NAME] [--strict]` reports theme-incompatible SVG colors and low-contrast flavor tokens without changing normal builds. Six bundled flavor palettes adjust failing tokens to meet the thresholds.
+
+- Native and master-backed PowerPoint exports preserve a framed strip as one reported picture of the rendered region, rather than silently embedding only its first image.
+- HTML builds keep animated GIF and WebP images animated (copied or inlined as-is with every frame and the loop count) instead of converting them to a single-frame WebP; still images are still converted to WebP.
+
 ## [0.11.0] - 2026-12-01
 
 ### Added

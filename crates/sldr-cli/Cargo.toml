@@ -14,6 +14,10 @@ name = "sldr"
 path = "src/main.rs"
 
 [dependencies]
+csscolorparser = "0.6"
+cssparser = "0.31"
+roxmltree = "0.20"
+pulldown-cmark.workspace = true
 sldr-core = { workspace = true }
 sldr-renderer = { workspace = true }
 sldr-pptx = { workspace = true }

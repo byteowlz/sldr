@@ -20,10 +20,10 @@ avoid_for = "Polished consumer brand moments; kraft is proudly unvarnished."
 
 [colors]
 primary = "#3e3329"
-secondary = "#7d6e5c"
+secondary = "#7a6b5a"
 background = "#d9c4a3"
 text = "#3e3329"
-text_dim = "#7d6e5c"
+text_dim = "#7a6b5a"
 accent = "#b3402e"
 accent_dim = "rgba(179, 64, 46, 0.12)"
 surface = "#d0b893"

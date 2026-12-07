@@ -447,6 +447,7 @@ fn create_from_dir_inner(
         slides: slide_refs.clone(),
         flavor: None,
         default_lang: None,
+        about: Default::default(),
         render: Default::default(),
     };
 

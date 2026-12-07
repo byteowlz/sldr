@@ -31,6 +31,7 @@ pub mod sample;
 pub mod layout;
 pub mod zones;
 pub mod candidates;
+pub mod edit;
 
 pub use layout::{
     builtin_layout_names, builtin_layout_source, emit_zone, parse_zones, replace_zone_block,

@@ -8,6 +8,7 @@
 // UI can show, never a silent fallback to a different data source.
 
 import type { JsonValue, OqtoHost, OqtoOperationResult } from "@byteowlz/oqto-app-sdk";
+import type { ExportResult, Session } from "../api";
 import type { Backend, Preview } from "./types";
 import { BackendError } from "./types";
 
@@ -28,6 +29,14 @@ export const OQTO_OPS = {
   getFlavor: "sldr.flavors.get",
   saveFlavor: "sldr.flavors.write",
   build: "sldr.build",
+  session: "sldr.session",
+  editZone: "sldr.zones.write",
+  decks: "sldr.decks.list",
+  updateAbout: "sldr.decks.about",
+  proposals: "sldr.proposals.list",
+  keepProposal: "sldr.proposals.keep",
+  revertProposal: "sldr.proposals.revert",
+  exportDeck: "sldr.export",
   zones: "sldr.zones",
   layoutCandidates: "sldr.layouts.candidates",
   slideUsage: "sldr.usage.slide",
@@ -57,6 +66,28 @@ async function fileToBase64(file: File): Promise<string> {
   return btoa(s);
 }
 
+type Call = <T>(id: string, input?: JsonValue) => Promise<T>;
+
+/** The host authenticates and enforces grants; a host without a session
+ * operation is treated as full access and still refuses what it must. */
+async function hostSession(call: Call): Promise<Session> {
+  try {
+    return await call<Session>(OQTO_OPS.session);
+  } catch {
+    return { role: "edit", authenticated: true, version: "" };
+  }
+}
+
+/** The host's `sldr.export` answers with the file as base64. */
+async function hostExport(call: Call, input: JsonValue): Promise<ExportResult> {
+  const r = await call<{ base64: string; mime: string; file_name: string; fidelity: Record<string, number> | null }>(
+    OQTO_OPS.exportDeck,
+    input,
+  );
+  const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
+  return { blob: new Blob([bytes], { type: r.mime }), fileName: r.file_name, fidelity: r.fidelity };
+}
+
 export function oqtoBackend(host: OqtoHost): Backend {
   const ops = host.operations;
   if (!ops) throw new BackendError("not_granted", "this Oqto mount granted no operations");
@@ -74,6 +105,8 @@ export function oqtoBackend(host: OqtoHost): Backend {
     id: "oqto",
     canOpenExternal: false,
 
+    session: () => hostSession(call),
+
     slides: () => call(OQTO_OPS.slides),
     slideDetail: (name) => call(OQTO_OPS.slideDetail, { name }),
     saveSlideRaw: (name, raw) => call(OQTO_OPS.saveSlideRaw, { name, raw }),
@@ -89,6 +122,14 @@ export function oqtoBackend(host: OqtoHost): Backend {
     getFlavor: (name) => call(OQTO_OPS.getFlavor, { name }),
     saveFlavor: (name, flavor, css) => call(OQTO_OPS.saveFlavor, { name, flavor: flavor as unknown as JsonValue, css }),
     build: (playlist, flavor) => call(OQTO_OPS.build, { playlist, flavor: flavor ?? null }),
+    editZone: (slide, zone, edit) => call(OQTO_OPS.editZone, { slide, zone, ...edit }),
+    decks: () => call(OQTO_OPS.decks),
+    updateAbout: (file, set) => call(OQTO_OPS.updateAbout, { file, set }),
+    proposals: () => call(OQTO_OPS.proposals),
+    keepProposal: (id) => call(OQTO_OPS.keepProposal, { id }),
+    revertProposal: (id) => call(OQTO_OPS.revertProposal, { id }),
+    exportDeck: (playlist, format, opts) =>
+      hostExport(call, { playlist, format, flavor: opts?.flavor ?? null, lang: opts?.lang ?? null }),
 
     zones: (slide, opts) => call(OQTO_OPS.zones, { slide, ...opts }),
     layoutCandidates: (slide, opts) => call(OQTO_OPS.layoutCandidates, { slide, ...opts }),

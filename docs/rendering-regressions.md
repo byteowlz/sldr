@@ -14,7 +14,8 @@ just check-rendering ~/sldr-lab/evaluations/rendering-RUN /path/to/dejavu
 
 The output must be a new directory outside git; existing evidence is never
 replaced. `CHROME_BIN` selects the browser for both CLI captures and browser
-checks. The fixture creates its own library/configuration and uses only original
+checks (without it, the CLI prefers an installed chrome-headless-shell; see the
+README's Export section). The fixture creates its own library/configuration and uses only original
 SVG/colored geometry plus the explicitly supplied open fonts. No private library,
 model, automatic browser download or runtime service is needed.
 

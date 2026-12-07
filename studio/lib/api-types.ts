@@ -32,6 +32,128 @@ export interface Candidate {
   tags: string[];
 }
 
+/**
+ * Everything the library can tell about one deck. Derived, never stored.
+ */
+
+export interface DeckOverview {
+  about: DeckAbout;
+  /**
+   * Latest commit touching the playlist or any of its slides.
+   */
+  changed?: string | null;
+  /**
+   * First commit of the playlist file (ISO-8601), when in git.
+   */
+  created?: string | null;
+  /**
+   * The language slides without their own `lang:` are written in.
+   */
+  default_language: string;
+  description?: string | null;
+  /**
+   * Entries in the playlist.
+   */
+  entries: number;
+  /**
+   * The playlist's file stem (what `sldr build <file>` takes).
+   */
+  file: string;
+  flavor?: string | null;
+  /**
+   * Default language first, then by how many slides have each.
+   */
+  languages: LanguageCoverage[];
+  missing: Missing[];
+  /**
+   * The `name` inside the file.
+   */
+  name: string;
+  /**
+   * `[about]` values a person should fix.
+   */
+  problems: string[];
+  /**
+   * Slides that other decks use too.
+   */
+  shared_slides: number;
+  /**
+   * Entries that resolve to a slide.
+   */
+  slides: number;
+  title?: string | null;
+  /**
+   * Slide `topic` and `tags`, most frequent first (at most eight).
+   */
+  topics: Count[];
+}
+/**
+ * Facts about a deck that only its author knows (`[about]` in the playlist).
+ */
+
+export interface DeckAbout {
+  /**
+   * Who it is for.
+   */
+  audience?: string | null;
+  /**
+   * A free category used to group decks.
+   */
+  category?: string | null;
+  /**
+   * The client or project it was made for. Private library data: keep it
+   * out of anything published.
+   */
+  client?: string | null;
+  /**
+   * When it is (or was) presented, `YYYY-MM-DD`. A TOML date is accepted too.
+   */
+  date?: string | null;
+  /**
+   * The event or reason: a conference, a workshop, a customer meeting.
+   */
+  occasion?: string | null;
+  /**
+   * Who presents it or is responsible for it.
+   */
+  owner?: string | null;
+  /**
+   * `draft`, `presented` or `archived`.
+   */
+  status?: string | null;
+}
+/**
+ * How completely a deck exists in one language.
+ */
+
+export interface LanguageCoverage {
+  /**
+   * Every slide of the deck has one.
+   */
+  complete: boolean;
+  language: string;
+  /**
+   * Slides that have a version in this language.
+   */
+  slides: number;
+}
+/**
+ * A playlist entry that does not resolve to one slide.
+ */
+
+export interface Missing {
+  entry: string;
+  reason: string;
+}
+/**
+ * A name and how often it occurs.
+ */
+
+export interface Count {
+  count: number;
+  name: string;
+}
+
 export interface Hit {
   /**
    * Effective layout (`layout:` field, else `default`).
@@ -104,6 +226,39 @@ export interface MediaFile {
 }
 
 /**
+ * One pending suggestion.
+ */
+
+export type Proposal = {
+  /**
+   * Who suggests it ("deck facts · vllm-sr/d3-lite").
+   */
+  actor: string;
+  /**
+   * The suggester's own confidence (0..1), when it has one. Not a guarantee.
+   */
+  confidence?: number | null;
+  /**
+   * Seconds since the Unix epoch, assigned when filed.
+   */
+  created?: number;
+  /**
+   * Assigned when filed.
+   */
+  id?: string;
+  /**
+   * Why, in a sentence the reviewer can check.
+   */
+  reason?: string | null;
+} & {
+  deck: string;
+  kind: "deck_about";
+  set: {
+    [k: string]: string;
+  };
+};
+
+/**
  * Metadata from a slide's YAML frontmatter
  */
 
@@ -156,6 +311,11 @@ export interface SlideMetadata {
    * to make it a link.
    */
   source?: string | null;
+  /**
+   * Show the source URL as text after the label (overrides the flavor's
+   * `source_show_url`): provenance that survives print and PowerPoint.
+   */
+  source_show_url?: boolean | null;
   /**
    * Optional link target for `source`. When set, the source line becomes
    * a hyperlink (still self-contained; only resolved if the viewer clicks).
@@ -343,6 +503,12 @@ export interface ZoneDocument {
    * Language the body and chrome were resolved for.
    */
   language: string;
+  /**
+   * Every language the slide has a version of: its own language first,
+   * then frontmatter translations and `::lang:xx::` body blocks. Editing
+   * in any other language would overwrite the source, so it is refused.
+   */
+  languages: string[];
   layout: string;
   /**
    * The slide's library-relative path.
@@ -352,7 +518,8 @@ export interface ZoneDocument {
   zones: ZoneEntry[];
 }
 /**
- * Who owns the boxes. Always the layout: there is no per-slide geometry.
+ * Who owns the boxes. The layout — except on a freeform layout, where the
+ * body boxes are the slide's own `::block …::` markers.
  */
 
 export interface Geometry {

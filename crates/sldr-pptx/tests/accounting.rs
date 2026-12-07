@@ -99,6 +99,16 @@ fn notes_round_trip_preserves_speaker_notes_and_source() {
     assert!(ct.contains("notesSlide+xml"));
     let slide_rels = { let mut f = z.by_name("ppt/slides/_rels/slide1.xml.rels").unwrap(); let mut s=String::new(); std::io::Read::read_to_string(&mut f,&mut s).unwrap(); s };
     assert!(slide_rels.contains("/notesSlide"));
+    // Schema-valid for PowerPoint (which offers "Repair" otherwise): every
+    // txBody holds at least one a:p, and an override colour map is complete,
+    // so the notes inherit the master's mapping.
+    let notes_xml = { let mut f = z.by_name("ppt/notesSlides/notesSlide1.xml").unwrap(); let mut s=String::new(); std::io::Read::read_to_string(&mut f,&mut s).unwrap(); s };
+    assert!(notes_xml.contains("<a:masterClrMapping/>"), "notes must inherit the master colour map");
+    assert!(!notes_xml.contains("<a:overrideClrMapping/>"), "an empty overrideClrMapping lacks its required attributes");
+    let doc = roxmltree::Document::parse(&notes_xml).unwrap();
+    for tb in doc.descendants().filter(|n| n.tag_name().name() == "txBody") {
+        assert!(tb.children().any(|c| c.tag_name().name() == "p"), "txBody without a:p is schema-invalid");
+    }
     drop(z);
     // Import preserves both notes and the stable source identity.
     let imported = import(&bytes).unwrap();

@@ -84,5 +84,5 @@ just check-parity # isolated fake-provider tests; no office apps or Poppler need
 [Provider/configuration and evidence contract](MULTI-ENGINE.md): optional CLI discovery,
 version/font-keyed cache, immutable references, explicit skips/errors and pairwise
 visual/line/coordinate/word metrics. A completed measurement is not a fidelity verdict.
-The [original DeckCraft spike and preservation patch](../../docs/pptx-spike/deckcraft-parity.md)
+The [original DeckCraft spike scripts and preservation patch](../../docs/pptx-spike/deckcraft-probe/headless-preservation.patch)
 remain separately qualified evidence; matrix rendering does not enable arbitrary editor round trips.

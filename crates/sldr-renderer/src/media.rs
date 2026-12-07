@@ -30,7 +30,7 @@ pub enum MediaEmbed {
     DataUri(String),
     /// An external reference that should be kept as-is (URLs, videos, external images)
     External(String),
-    /// A local image that was converted to WebP and copied to an assets dir
+    /// A local image that was copied to an assets dir (stills as WebP)
     AssetFile {
         /// Relative path to use in the HTML src attribute
         html_src: String,
@@ -83,9 +83,10 @@ fn is_image(path: &str) -> bool {
 ///
 /// - URLs are always passed through as-is
 /// - Videos are always passed through as external references
-/// - Local images are converted to WebP and either:
+/// - Local still images are converted to WebP; animated GIF/WebP are kept
+///   as-is so every frame survives. Either way they are:
 ///   - `Embed` mode: base64-encoded as data URIs (self-contained)
-///   - `External` mode: copied to `assets_dir` as WebP files
+///   - `External` mode: copied to `assets_dir`
 /// - SVGs are base64-encoded (tiny) or copied depending on mode
 pub fn process_media_src(
     src: &str,
@@ -161,11 +162,11 @@ pub fn process_media_src(
         };
     }
 
-    // Raster images: convert to WebP, then embed or copy
+    // Raster images: convert stills to WebP (animations stay as-is), then embed or copy
     match mode {
-        ImageMode::Embed => match embed_image_as_webp(&resolved) {
+        ImageMode::Embed => match embed_image(&resolved) {
             Ok(data_uri) => {
-                info!("Embedded image as WebP: {}", src);
+                info!("Embedded image: {}", src);
                 MediaEmbed::DataUri(data_uri)
             }
             Err(e) => {
@@ -176,7 +177,7 @@ pub fn process_media_src(
         ImageMode::External => {
             let Some(assets) = assets_dir else {
                 warn!("External image mode but no assets_dir set, falling back to embed");
-                return match embed_image_as_webp(&resolved) {
+                return match embed_image(&resolved) {
                     Ok(data_uri) => MediaEmbed::DataUri(data_uri),
                     Err(e) => {
                         warn!("Failed to embed image {}: {}", resolved.display(), e);
@@ -185,9 +186,9 @@ pub fn process_media_src(
                 };
             };
 
-            match copy_image_as_webp(&resolved, assets) {
+            match copy_image(&resolved, assets) {
                 Ok((html_src, dest_path)) => {
-                    info!("Copied image as WebP: {} -> {}", src, dest_path.display());
+                    info!("Copied image: {} -> {}", src, dest_path.display());
                     MediaEmbed::AssetFile {
                         html_src,
                         dest_path,
@@ -218,8 +219,9 @@ pub fn image_dimensions(src: &str, slide_dir: Option<&Path>) -> Option<(u32, u32
     if w == 0 || h == 0 {
         return None;
     }
-    // Mirror the downscale in `load_and_convert_to_webp` (fit inside the box).
-    if w > MAX_IMAGE_DIMENSION || h > MAX_IMAGE_DIMENSION {
+    // Mirror the downscale in `prepare_image` (fit inside the box; animations
+    // are kept at their original size).
+    if (w > MAX_IMAGE_DIMENSION || h > MAX_IMAGE_DIMENSION) && !is_animated(&resolved) {
         let ratio = (MAX_IMAGE_DIMENSION as f64 / w as f64).min(MAX_IMAGE_DIMENSION as f64 / h as f64);
         return Some((
             ((w as f64 * ratio).round() as u32).max(1),
@@ -303,21 +305,64 @@ fn resolve_path(src: &str, slide_dir: Option<&Path>) -> PathBuf {
     path.to_path_buf()
 }
 
-/// Load an image, downscale if necessary, and convert to WebP bytes.
-fn load_and_convert_to_webp(path: &Path) -> Result<(Vec<u8>, u64)> {
-    let original_size = std::fs::metadata(path)?.len();
+/// An image ready for the HTML: encoded bytes plus the format they carry.
+struct PreparedImage {
+    bytes: Vec<u8>,
+    /// File extension for the asset copy (`webp`, or `gif` for animations).
+    ext: &'static str,
+    mime: &'static str,
+}
+
+/// Format of an animated (multi-frame) GIF or WebP, or `None` for stills.
+/// Animations are passed through verbatim: the `image` crate encodes only
+/// still WebP, and re-encoding would keep just the first frame (trx-vx5v).
+fn animated_format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    use image::codecs::gif::GifDecoder;
+    use image::codecs::webp::WebPDecoder;
+    use image::AnimationDecoder;
+    match image::guess_format(bytes).ok()? {
+        ImageFormat::Gif => {
+            let frames = GifDecoder::new(Cursor::new(bytes)).ok()?.into_frames();
+            (frames.take(2).count() > 1).then_some(("gif", "image/gif"))
+        }
+        ImageFormat::WebP => WebPDecoder::new(Cursor::new(bytes))
+            .ok()?
+            .has_animation()
+            .then_some(("webp", "image/webp")),
+        _ => None,
+    }
+}
+
+/// Whether the file at `path` is an animated GIF or WebP.
+fn is_animated(path: &Path) -> bool {
+    std::fs::read(path).is_ok_and(|bytes| animated_format(&bytes).is_some())
+}
+
+/// Load an image for the HTML. Animated GIF/WebP sources are kept as-is (all
+/// frames, loop count and timing); stills are downscaled if necessary and
+/// converted to WebP.
+fn prepare_image(path: &Path) -> Result<PreparedImage> {
+    let bytes = std::fs::read(path).context("Failed to read image")?;
+    if let Some((ext, mime)) = animated_format(&bytes) {
+        info!("Keeping animated image as-is: {} ({} bytes)", path.display(), bytes.len());
+        return Ok(PreparedImage { bytes, ext, mime });
+    }
+    let original_size = bytes.len() as u64;
 
     // If the source is already a small WebP, just read it directly
     let is_already_webp = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("webp"));
 
-    let img = image::open(path).context("Failed to open image")?;
+    let img = image::load_from_memory(&bytes).context("Failed to open image")?;
 
     if is_already_webp && img.width() <= MAX_IMAGE_DIMENSION && img.height() <= MAX_IMAGE_DIMENSION
     {
-        let bytes = std::fs::read(path)?;
-        return Ok((bytes, original_size));
+        return Ok(PreparedImage {
+            bytes,
+            ext: "webp",
+            mime: "image/webp",
+        });
     }
 
     // Downscale if either dimension exceeds the limit
@@ -356,33 +401,37 @@ fn load_and_convert_to_webp(path: &Path) -> Result<(Vec<u8>, u64)> {
         }
     );
 
-    Ok((webp_bytes, original_size))
+    Ok(PreparedImage {
+        bytes: webp_bytes,
+        ext: "webp",
+        mime: "image/webp",
+    })
 }
 
-/// Load an image, convert to WebP, and return a base64 data URI.
-fn embed_image_as_webp(path: &Path) -> Result<String> {
-    let (webp_bytes, _) = load_and_convert_to_webp(path)?;
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&webp_bytes);
-    Ok(format!("data:image/webp;base64,{encoded}"))
+/// Load an image (see [`prepare_image`]) and return a base64 data URI.
+fn embed_image(path: &Path) -> Result<String> {
+    let image = prepare_image(path)?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&image.bytes);
+    Ok(format!("data:{};base64,{encoded}", image.mime))
 }
 
-/// Load an image, convert to WebP, and copy it to the assets directory.
+/// Load an image (see [`prepare_image`]) and write it to the assets directory.
 /// Returns (relative html src path, absolute destination path).
-fn copy_image_as_webp(path: &Path, assets_dir: &Path) -> Result<(String, PathBuf)> {
-    let (webp_bytes, _) = load_and_convert_to_webp(path)?;
+fn copy_image(path: &Path, assets_dir: &Path) -> Result<(String, PathBuf)> {
+    let image = prepare_image(path)?;
 
     // Create assets dir if needed
     std::fs::create_dir_all(assets_dir)?;
 
-    // Derive output filename: original stem + .webp
+    // Derive output filename: original stem + output extension
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("image");
-    let filename = format!("{stem}.webp");
+    let filename = format!("{stem}.{}", image.ext);
     let dest_path = assets_dir.join(&filename);
 
-    std::fs::write(&dest_path, &webp_bytes)?;
+    std::fs::write(&dest_path, &image.bytes)?;
 
     // HTML src is relative: assets/<filename>
     let html_src = format!("assets/{filename}");
@@ -521,5 +570,104 @@ mod tests {
         assert!(tag.contains("video/mp4"));
         assert!(tag.contains("demo.mp4"));
         assert_eq!(video_mime("a.webm"), "video/webm");
+    }
+
+}
+
+/// Animation pass-through (trx-vx5v): synthetic GIFs built in-test.
+#[cfg(test)]
+mod animation_tests {
+    use super::*;
+
+    /// Write a synthetic GIF with `frames` solid-colour frames that loops forever.
+    fn write_gif(path: &Path, frames: u8) -> anyhow::Result<()> {
+        use image::codecs::gif::{GifEncoder, Repeat};
+        use image::{Delay, Frame, Rgba, RgbaImage};
+        let file = std::fs::File::create(path)?;
+        let mut encoder = GifEncoder::new(file);
+        encoder.set_repeat(Repeat::Infinite)?;
+        for i in 0..frames {
+            let shade = i.saturating_mul(60);
+            let img = RgbaImage::from_pixel(16, 12, Rgba([shade, 255 - shade, 128, 255]));
+            encoder.encode_frame(Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(100, 1)))?;
+        }
+        Ok(())
+    }
+
+    /// Number of frames in encoded GIF or WebP bytes (stills count as 1).
+    fn frame_count(bytes: &[u8]) -> anyhow::Result<usize> {
+        use image::codecs::gif::GifDecoder;
+        use image::codecs::webp::WebPDecoder;
+        use image::AnimationDecoder;
+        Ok(match image::guess_format(bytes)? {
+            ImageFormat::Gif => GifDecoder::new(Cursor::new(bytes))?.into_frames().count(),
+            ImageFormat::WebP => {
+                let decoder = WebPDecoder::new(Cursor::new(bytes))?;
+                if decoder.has_animation() {
+                    decoder.into_frames().count()
+                } else {
+                    1
+                }
+            }
+            other => anyhow::bail!("unexpected output format {other:?}"),
+        })
+    }
+
+    fn data_uri_bytes(uri: &str) -> anyhow::Result<Vec<u8>> {
+        let Some((_, payload)) = uri.split_once(";base64,") else {
+            anyhow::bail!("not a base64 data URI: {uri:.40}");
+        };
+        Ok(base64::engine::general_purpose::STANDARD.decode(payload)?)
+    }
+
+    /// trx-vx5v: an animated GIF must stay animated in the HTML build, both
+    /// as a directory asset and when inlined for single-file output.
+    #[test]
+    fn animated_gif_keeps_all_frames() -> anyhow::Result<()> {
+        let dir = std::env::temp_dir().join(format!("sldr-anim-{}", std::process::id()));
+        let src_dir = dir.join("slides").join("media");
+        let assets = dir.join("assets");
+        std::fs::create_dir_all(&src_dir)?;
+        write_gif(&src_dir.join("anim.gif"), 4)?;
+        let slide_dir = dir.join("slides");
+
+        let external =
+            process_media_src("media/anim.gif", Some(&slide_dir), ImageMode::External, Some(&assets));
+        let MediaEmbed::AssetFile { dest_path, .. } = external else {
+            anyhow::bail!("expected AssetFile for an animated GIF");
+        };
+        let frames = frame_count(&std::fs::read(&dest_path)?)?;
+        anyhow::ensure!(frames > 1, "asset {} has {frames} frame(s)", dest_path.display());
+
+        let embedded = process_media_src("media/anim.gif", Some(&slide_dir), ImageMode::Embed, None);
+        let MediaEmbed::DataUri(uri) = embedded else {
+            anyhow::bail!("expected DataUri for an animated GIF");
+        };
+        let frames = frame_count(&data_uri_bytes(&uri)?)?;
+        anyhow::ensure!(frames > 1, "embedded image has {frames} frame(s)");
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    /// Still images keep today's behaviour: converted to a WebP asset.
+    #[test]
+    fn still_gif_is_converted_to_webp() -> anyhow::Result<()> {
+        let dir = std::env::temp_dir().join(format!("sldr-still-{}", std::process::id()));
+        let assets = dir.join("assets");
+        std::fs::create_dir_all(&dir)?;
+        write_gif(&dir.join("still.gif"), 1)?;
+
+        let result = process_media_src("still.gif", Some(&dir), ImageMode::External, Some(&assets));
+        let MediaEmbed::AssetFile { html_src, dest_path } = result else {
+            anyhow::bail!("expected AssetFile for a still GIF");
+        };
+        anyhow::ensure!(html_src == "assets/still.webp", "got {html_src}");
+        let bytes = std::fs::read(&dest_path)?;
+        anyhow::ensure!(image::guess_format(&bytes)? == ImageFormat::WebP, "not WebP");
+        anyhow::ensure!(frame_count(&bytes)? == 1, "still image gained frames");
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

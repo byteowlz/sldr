@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Moon, Sun, Lock, Presentation } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { clearToken } from "@/lib/api";
+import { clearToken, type Role } from "@/lib/api";
 import { useBackend } from "@/lib/backend";
 import { docs, docKey, useDocs } from "@/lib/docs/store";
 import { cn } from "@/lib/utils";
 
-export type SectionId = "board" | "compose" | "flavors" | "layouts";
+export type SectionId = "studio" | "flavors" | "layouts";
 export interface Chrome {
   section: SectionId;
   setSection: (s: SectionId) => void;
   dark: boolean;
   setDark: (d: boolean) => void;
   onLock: () => void;
+  /** What this user may do; sections hide what the server would refuse. */
+  role: Role;
 }
 
 export function useDark() {
@@ -21,6 +23,7 @@ export function useDark() {
   );
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.dataset.scheme = dark ? "oqto-dark" : "oqto-light";
     localStorage.setItem("sldr:theme", dark ? "dark" : "light");
   }, [dark]);
   return [dark, setDark] as const;
@@ -49,7 +52,7 @@ export function TopBar({
         sldr
       </span>
       <nav className="sl-tabs">
-        {(["board", "compose", "flavors", "layouts"] as const).map((s) => (
+        {(["studio", "flavors", "layouts"] as const).map((s) => (
           <button
             key={s}
             className={cn("sl-tab", chrome.section === s && "sl-tab-active")}
@@ -62,6 +65,18 @@ export function TopBar({
       {crumb}
       <TabStrip />
       <span className="flex-1" />
+      {chrome.role !== "edit" && (
+        <span
+          className="sl-role"
+          title={
+            chrome.role === "view"
+              ? "Your access is read-only: browse, preview and download."
+              : "You can build and save decks, but not change slides, flavors or layouts."
+          }
+        >
+          {chrome.role === "view" ? "view only" : "assemble"}
+        </span>
+      )}
       {extras}
       <button
         className="sl-btn sl-btn-ghost"

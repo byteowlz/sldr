@@ -32,3 +32,6 @@ tempfile = "3"
 
 sldr-core.workspace = true
 sldr-renderer.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

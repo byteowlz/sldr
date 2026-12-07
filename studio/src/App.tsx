@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import { Presentation } from "lucide-react";
-import { api, ApiError, setToken } from "@/lib/api";
+import { api, ApiError, setToken, type Role } from "@/lib/api";
 import { useBackend } from "@/lib/backend";
 import { useDark, lockSession, type Chrome, type SectionId } from "./components/chrome";
-import { Composer } from "./sections/Composer";
-import { Board } from "./sections/Board";
+import { Studio } from "./studio/Studio";
 import { Flavors } from "./sections/Flavors";
 import { Layouts } from "./sections/Layouts";
 
@@ -37,7 +36,7 @@ function Login({ onAuthed }: { onAuthed: () => void }) {
           sldr studio
         </div>
         <p className="text-[11px]" style={{ color: "var(--sl-muted)" }}>
-          server token (SLDR_API_TOKEN)
+          access token
         </p>
         <input
           className="sl-input !h-8"
@@ -62,8 +61,18 @@ function Login({ onAuthed }: { onAuthed: () => void }) {
 export default function App() {
   const [dark, setDark] = useDark();
   const [authed, setAuthed] = useState<boolean | null>(null);
-  const [section, setSection] = useState<SectionId>("board");
+  const [section, setSection] = useState<SectionId>("studio");
+  const [role, setRole] = useState<Role | null>(null);
   const backend = useBackend();
+
+  // The role only decides what the UI offers; the server enforces it.
+  useEffect(() => {
+    if (!authed) return;
+    backend
+      .session()
+      .then((s) => setRole(s.role))
+      .catch(() => setRole("view"));
+  }, [authed, backend]);
 
   useEffect(() => {
     // Only the standalone backend has a token gate; a hosted mount is
@@ -78,7 +87,7 @@ export default function App() {
       .catch((e) => setAuthed(e instanceof ApiError && e.status === 401 ? false : true));
   }, [backend.id]);
 
-  if (authed === null)
+  if (authed === null || (authed && role === null))
     return (
       <div
         className="sl-root flex min-h-svh items-center justify-center text-xs"
@@ -89,9 +98,8 @@ export default function App() {
     );
   if (!authed) return <Login onAuthed={() => setAuthed(true)} />;
 
-  const chrome: Chrome = { section, setSection, dark, setDark, onLock: lockSession };
-  if (section === "board") return <Board chrome={chrome} />;
-  if (section === "compose") return <Composer chrome={chrome} />;
+  const chrome: Chrome = { section, setSection, dark, setDark, onLock: lockSession, role: role ?? "view" };
+  if (section === "studio") return <Studio chrome={chrome} />;
   if (section === "flavors") return <Flavors chrome={chrome} />;
   return <Layouts chrome={chrome} />;
 }

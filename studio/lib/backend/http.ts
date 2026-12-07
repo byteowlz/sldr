@@ -11,6 +11,8 @@ export function httpBackend(): Backend {
     id: "http",
     canOpenExternal: true,
 
+    session: api.session,
+
     slides: api.slides,
     slideDetail: api.slideDetail,
     saveSlideRaw: api.saveSlideRaw,
@@ -26,6 +28,13 @@ export function httpBackend(): Backend {
     getFlavor: api.getFlavor,
     saveFlavor: api.saveFlavor,
     build: api.build,
+    editZone: api.editZone,
+    decks: api.decks,
+    updateAbout: api.updateAbout,
+    proposals: api.proposals,
+    keepProposal: api.keepProposal,
+    revertProposal: api.revertProposal,
+    exportDeck: api.exportDeck,
 
     zones: api.zones,
     layoutCandidates: api.layoutCandidates,
@@ -38,7 +47,7 @@ export function httpBackend(): Backend {
     deleteMedia: api.deleteMedia,
 
     previewSlide: async (slide, opts) =>
-      url(slidePreviewUrl(slide, opts?.flavor, opts?.layout) + (opts?.bust ? `&v=${opts.bust}` : "")),
+      url(slidePreviewUrl(slide, opts?.flavor, opts?.layout, opts?.lang) + (opts?.bust ? `&v=${opts.bust}` : "")),
     previewDeck: async (playlist, flavor) => url(deckPreviewUrl(playlist, flavor)),
     previewLayout: async (layout, flavor) => url(layoutPreviewUrl(layout, flavor)),
     previewSample: async (flavor, bust) => url(samplePreviewUrl(flavor, bust)),

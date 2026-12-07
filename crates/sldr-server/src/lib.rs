@@ -9,18 +9,20 @@
 //!   `/health` probe and an optional Bearer-token guard. Used by the
 //!   `sldr-server` binary on a Tailscale-only deployment.
 
+pub mod access;
+mod decks;
+mod editing;
+pub mod export;
 pub mod models;
 pub mod preview;
+mod proposals;
 pub mod routes;
 pub mod tls;
 pub mod state;
 
 use std::path::PathBuf;
 
-use axum::extract::{Request, State};
-use axum::http::{header::AUTHORIZATION, StatusCode};
-use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::middleware;
 use axum::routing::get;
 use axum::{Json, Router};
 use tower_http::services::{ServeDir, ServeFile};
@@ -31,11 +33,16 @@ pub use state::SldrState;
 /// Standalone serve configuration.
 #[derive(Clone, Default)]
 pub struct ServeOptions {
-    /// Bearer token required on every API route. `None` disables auth — only
-    /// appropriate for a trusted local/dev box. Oqto's `authFetch` sends this
-    /// as `Authorization: Bearer <token>`, so the studio plugs in with no
-    /// adapter (ADR-0009; light token, Tailscale-only).
+    /// Bearer token with full edit rights (`SLDR_API_TOKEN`). With no token
+    /// of any role the API is unauthenticated: only for a trusted local box.
+    /// Oqto's `authFetch` sends `Authorization: Bearer <token>`, so the studio
+    /// plugs in with no adapter (ADR-0009; light token, Tailscale-only).
     pub token: Option<String>,
+    /// Token for colleagues who assemble and download decks but must not
+    /// change slides, media, flavors or layouts (`SLDR_ASSEMBLE_TOKEN`).
+    pub assemble_token: Option<String>,
+    /// Read-only token: browse, preview, download (`SLDR_VIEW_TOKEN`).
+    pub view_token: Option<String>,
     /// Directory of the built studio frontend (`studio/dist`). When set, it is
     /// served at `/` with SPA fallback; the API lives under `/api`. When `None`,
     /// only the API is served (the Oqto-mount path provides its own UI).
@@ -43,16 +50,16 @@ pub struct ServeOptions {
 }
 
 /// Build the standalone application: the API under `/api` (with an open
-/// `/api/health` and the optional Bearer guard), and — when configured — the
-/// studio SPA at `/`.
+/// `/api/health`, the caller's `/api/session` and role checks when tokens are
+/// configured), and, when configured, the studio SPA at `/`.
 pub fn app(state: SldrState, opts: ServeOptions) -> Router {
     // Uploads are raw bodies; allow phone photos and short clips.
-    let mut api = router(state).layer(axum::extract::DefaultBodyLimit::max(200 * 1024 * 1024));
-    if let Some(token) = opts.token {
-        api = api.layer(middleware::from_fn_with_state(
-            AuthToken(token),
-            require_bearer,
-        ));
+    let mut api = router(state)
+        .route("/session", get(access::session))
+        .layer(axum::extract::DefaultBodyLimit::max(200 * 1024 * 1024));
+    let tokens = access::Tokens { edit: opts.token, assemble: opts.assemble_token, view: opts.view_token };
+    if !tokens.is_empty() {
+        api = api.layer(middleware::from_fn_with_state(tokens, access::require_role));
     }
     // `/health` stays outside the auth layer so a monitor (or Oqto) can probe
     // liveness without the token.
@@ -73,35 +80,4 @@ async fn health() -> Json<serde_json::Value> {
         "service": "sldr-server",
         "version": env!("CARGO_PKG_VERSION"),
     }))
-}
-
-#[derive(Clone)]
-struct AuthToken(String);
-
-/// Require `Authorization: Bearer <token>` to match the configured token.
-/// A plain comparison — sufficient for a light, Tailscale-only token; this is
-/// explicitly not a hardened public auth story (ADR-0009).
-async fn require_bearer(
-    State(expected): State<AuthToken>,
-    req: Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
-    let header = req
-        .headers()
-        .get(AUTHORIZATION)
-        .and_then(|h| h.to_str().ok())
-        .and_then(|h| h.strip_prefix("Bearer "))
-        .map(str::to_string);
-    // Iframes and download links can't set headers, so also accept `?token=…`
-    // (same trust model — a light, Tailscale-only token).
-    let query = req.uri().query().and_then(|q| {
-        q.split('&')
-            .find_map(|kv| kv.strip_prefix("token="))
-            .map(|t| t.to_string())
-    });
-    if header.as_deref() == Some(&expected.0) || query.as_deref() == Some(&expected.0) {
-        Ok(next.run(req).await)
-    } else {
-        Err(StatusCode::UNAUTHORIZED)
-    }
 }

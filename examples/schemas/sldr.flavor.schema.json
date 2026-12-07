@@ -170,6 +170,11 @@
         "radius_sm": null
       }
     },
+    "source_show_url": {
+      "description": "Print the source URL after the source label (`Source: label (https://…)`),\nso provenance is readable on paper, in PDF/PNG and in PowerPoint, where\na link is not clickable. A slide's own `source_show_url` overrides it.",
+      "type": "boolean",
+      "default": false
+    },
     "spacing": {
       "description": "Spacing rhythm",
       "$ref": "#/$defs/Spacing",
@@ -541,7 +546,7 @@
           "description": "Opacity 0.0-1.0",
           "type": "number",
           "format": "float",
-          "default": 0.800000011920929
+          "default": 1.0
         },
         "position": {
           "description": "Named position preset: \"top-left\", \"top-right\", \"top-center\",\n\"bottom-left\", \"bottom-right\", \"bottom-center\"",

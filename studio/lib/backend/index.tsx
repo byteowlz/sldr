@@ -2,7 +2,8 @@
 // host frame (`?host=oqto`, or a parent frame that answers the handshake)
 // the SDK connection wins. Sections only ever call `useBackend()`.
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { useRequiredContext } from "../required-context";
+import { createContext, useEffect, useState, type ReactNode } from "react";
 import { connectOqtoApp } from "@byteowlz/oqto-app-sdk";
 import type { Backend } from "./types";
 import { httpBackend } from "./http";
@@ -48,7 +49,5 @@ export function BackendProvider({ children, fallback }: { children: ReactNode; f
 }
 
 export function useBackend(): Backend {
-  const b = useContext(Ctx);
-  if (!b) throw new Error("useBackend outside <BackendProvider>");
-  return b;
+  return useRequiredContext(Ctx, "useBackend", "BackendProvider");
 }

@@ -84,17 +84,6 @@ export const docs = {
       state.active === key ? (rest[Math.max(0, idx - 1)] ? docKey(rest[Math.max(0, idx - 1)]) : null) : state.active;
     set({ docs: rest, active });
   },
-  /** Re-key a draft once it has a real name (playlist created). */
-  rename(key: string, id: string, patch: Partial<OpenDoc> = {}) {
-    let nextKey = key;
-    const list = state.docs.map((x) => {
-      if (docKey(x) !== key) return x;
-      const nx = { ...x, id, ...patch };
-      nextKey = docKey(nx);
-      return nx;
-    });
-    set({ docs: list, active: state.active === key ? nextKey : state.active });
-  },
   setDirty(key: string, dirty: boolean) {
     if (!state.docs.some((x) => docKey(x) === key && !!x.dirty !== dirty)) return;
     set({ ...state, docs: state.docs.map((x) => (docKey(x) === key ? { ...x, dirty } : x)) });

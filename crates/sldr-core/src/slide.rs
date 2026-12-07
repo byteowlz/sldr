@@ -435,6 +435,26 @@ pub struct Slide {
 }
 
 impl Slide {
+    /// Every language this slide has a version of: its own language first
+    /// (`lang:`, else `deck_default`), then frontmatter `translations` and
+    /// `::lang:xx::` body blocks, lowercased and without duplicates.
+    #[must_use]
+    pub fn languages(&self, deck_default: &str) -> Vec<String> {
+        let own = self.metadata.lang.as_deref().unwrap_or(deck_default).to_lowercase();
+        let mut others: Vec<String> = self
+            .metadata
+            .translations
+            .keys()
+            .cloned()
+            .chain(crate::lang::available_languages(&self.content))
+            .map(|l| l.to_lowercase())
+            .filter(|l| *l != own)
+            .collect();
+        others.sort();
+        others.dedup();
+        std::iter::once(own).chain(others).collect()
+    }
+
     /// Load a slide from a file path
     pub fn load(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)?;

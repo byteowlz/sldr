@@ -155,7 +155,7 @@ impl UsageIndex {
 }
 
 /// Resolve one playlist entry the way a non-interactive build does.
-fn resolve_entry(
+pub(crate) fn resolve_entry(
     entry: &str,
     slides: &SlideCollection,
     names: &[String],
@@ -258,6 +258,7 @@ mod tests {
                 slides: slides.iter().map(|s| s.to_string()).collect(),
                 flavor: Some("byteowlz".into()),
                 default_lang: None,
+                about: Default::default(),
                 render: Default::default(),
             },
         )

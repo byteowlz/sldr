@@ -33,6 +33,21 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Review changes assistants propose: list, keep or revert them
+    Proposal {
+        #[command(subcommand)]
+        command: ProposalCommands,
+    },
+    /// Check SVG theme compatibility and flavor contrast (no build or file changes).
+    Check {
+        /// Playlist to check; omit to check the library.
+        playlist: Option<String>,
+        #[arg(long)]
+        flavor: Option<String>,
+        /// Fail if any diagnostics are found.
+        #[arg(long)]
+        strict: bool,
+    },
     /// Build a presentation from a playlist
     Build {
         /// Name of the playlist to build
@@ -560,6 +575,26 @@ enum SlidesCommands {
 }
 
 #[derive(Subcommand)]
+enum ProposalCommands {
+    /// List proposals waiting for review
+    Ls {
+        #[arg(long)]
+        json: bool,
+    },
+    /// File a proposal from JSON (file, or stdin)
+    Add {
+        /// JSON file; omit or `-` for stdin
+        file: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Apply a proposal to the library and remove it
+    Keep { id: String },
+    /// Discard a proposal
+    Revert { id: String },
+}
+
+#[derive(Subcommand)]
 enum PlaylistCommands {
     /// Create a playlist from JSON input or from a slide directory
     Create {
@@ -601,6 +636,50 @@ enum PlaylistCommands {
         #[arg(long)]
         json: bool,
     },
+
+    /// What the library knows about each deck: languages, slides, topics,
+    /// reuse, git dates and its `[about]` facts
+    Overview {
+        /// One deck (file name or name); all decks when omitted
+        playlist: Option<String>,
+
+        /// Output as JSON (for machine parsing)
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Show or change a deck's facts (`[about]` in its playlist file)
+    About {
+        /// Playlist file name or name (exact)
+        playlist: String,
+        /// When it is presented (YYYY-MM-DD)
+        #[arg(long)]
+        date: Option<String>,
+        /// The event or reason
+        #[arg(long)]
+        occasion: Option<String>,
+        /// Who presents it or is responsible
+        #[arg(long)]
+        owner: Option<String>,
+        /// Who it is for
+        #[arg(long)]
+        audience: Option<String>,
+        /// draft, presented or archived
+        #[arg(long)]
+        status: Option<String>,
+        /// A category to group decks
+        #[arg(long)]
+        category: Option<String>,
+        /// The client or project (private library data)
+        #[arg(long)]
+        client: Option<String>,
+        /// Remove a field (repeatable)
+        #[arg(long, value_name = "FIELD")]
+        clear: Vec<String>,
+        /// Output as JSON (for machine parsing)
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -616,6 +695,13 @@ fn main() -> anyhow::Result<()> {
         .init();
 
     match cli.command {
+        Commands::Proposal { command } => match command {
+            ProposalCommands::Ls { json } => commands::proposal::ls(json),
+            ProposalCommands::Add { file, json } => commands::proposal::add(file.as_deref(), json),
+            ProposalCommands::Keep { id } => commands::proposal::keep(&id),
+            ProposalCommands::Revert { id } => commands::proposal::revert(&id),
+        },
+        Commands::Check { playlist, flavor, strict } => commands::check::run(playlist.as_deref(), flavor.as_deref(), strict),
         Commands::Build {
             playlist,
             flavor,
@@ -789,6 +875,19 @@ fn main() -> anyhow::Result<()> {
 
             PlaylistCommands::Validate { playlist, json } => {
                 commands::playlist::validate(&playlist, json)
+            }
+            PlaylistCommands::Overview { playlist, json } => commands::deck::overview(playlist.as_deref(), json),
+            PlaylistCommands::About { playlist, date, occasion, owner, audience, status, category, client, clear, json } => {
+                let set = [
+                    ("date", date),
+                    ("occasion", occasion),
+                    ("owner", owner),
+                    ("audience", audience),
+                    ("status", status),
+                    ("category", category),
+                    ("client", client),
+                ];
+                commands::deck::about(&playlist, &set, &clear, json)
             }
         },
     }

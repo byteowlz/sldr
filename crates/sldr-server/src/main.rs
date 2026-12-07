@@ -26,7 +26,12 @@ Options:
 
 With no arguments, start the server using the existing environment configuration:
   SLDR_SERVER_ADDR       Listen address (default: 127.0.0.1:4100)
-  SLDR_API_TOKEN         Optional bearer token; unset means unauthenticated
+  SLDR_API_TOKEN         Bearer token with full edit rights
+  SLDR_ASSEMBLE_TOKEN    Token that may build and save decks, not change slides
+  SLDR_VIEW_TOKEN        Read-only token: browse, preview, download PDF/PPTX
+                         (no token of any role means unauthenticated)
+  SLDR_BIN               sldr CLI used for PDF/PPTX downloads (default: the
+                         sldr beside this binary, else sldr on PATH)
   SLDR_STUDIO_DIR        Optional prebuilt Studio frontend directory
   SLDR_TLS               Enable persisted self-signed TLS with 1
   SLDR_TLS_CERT          Existing TLS certificate PEM (requires SLDR_TLS_KEY)
@@ -79,13 +84,18 @@ async fn run() -> Result<()> {
     let config = Config::load().context("Failed to load sldr config")?;
     let state = SldrState::new(config);
 
-    let token = std::env::var("SLDR_API_TOKEN")
-        .ok()
-        .filter(|t| !t.is_empty());
-    if token.is_none() {
-        warn!("SLDR_API_TOKEN unset — the API is UNAUTHENTICATED (local/dev only)");
+    let env_token = |name: &str| std::env::var(name).ok().filter(|t| !t.is_empty());
+    let token = env_token("SLDR_API_TOKEN");
+    let assemble_token = env_token("SLDR_ASSEMBLE_TOKEN");
+    let view_token = env_token("SLDR_VIEW_TOKEN");
+    if token.is_none() && assemble_token.is_none() && view_token.is_none() {
+        warn!("no SLDR_*_TOKEN set — the API is UNAUTHENTICATED (local/dev only)");
     } else {
-        info!("Bearer-token auth enabled");
+        let roles: Vec<&str> = [("edit", &token), ("assemble", &assemble_token), ("view", &view_token)]
+            .into_iter()
+            .filter_map(|(role, t)| t.as_ref().map(|_| role))
+            .collect();
+        info!("Bearer-token auth enabled for roles: {}", roles.join(", "));
     }
     let studio_dir = std::env::var("SLDR_STUDIO_DIR")
         .ok()
@@ -95,7 +105,7 @@ async fn run() -> Result<()> {
         Some(d) => info!("serving studio frontend from {}", d.display()),
         None => info!("no SLDR_STUDIO_DIR — serving API only (no studio UI)"),
     }
-    let app = app(state, ServeOptions { token, studio_dir });
+    let app = app(state, ServeOptions { token, assemble_token, view_token, studio_dir });
 
     // HTTPS is what makes the studio usable from another device: a tailnet
     // hostname over plain HTTP is not a secure context (ADR-0009/0011).

@@ -11,6 +11,8 @@ pub mod slide;
 pub mod presentation;
 pub mod flavor;
 pub mod usage;
+pub mod deck;
+pub mod proposal;
 pub mod find;
 pub mod media;
 

@@ -16,6 +16,13 @@
       "description": "Language the body and chrome were resolved for.",
       "type": "string"
     },
+    "languages": {
+      "description": "Every language the slide has a version of: its own language first,\nthen frontmatter translations and `::lang:xx::` body blocks. Editing\nin any other language would overwrite the source, so it is refused.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "layout": {
       "type": "string"
     },
@@ -40,6 +47,7 @@
     "slide",
     "layout",
     "language",
+    "languages",
     "zones",
     "unbound",
     "geometry"
@@ -158,7 +166,7 @@
       ]
     },
     "Geometry": {
-      "description": "Who owns the boxes. Always the layout: there is no per-slide geometry.",
+      "description": "Who owns the boxes. The layout — except on a freeform layout, where the\nbody boxes are the slide's own `::block …::` markers.",
       "type": "object",
       "properties": {
         "builtin": {

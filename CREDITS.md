@@ -61,3 +61,9 @@ would exist:
   https://github.com/GREsau/schemars
 - **fuzzy-matcher** — fuzzy slide name resolution
   https://github.com/lotabout/fuzzy-matcher
+
+## Fonts bundled with the Studio
+
+The Studio (`studio/public/fonts/byteowlz2/`) ships **Inter** and
+**JetBrains Mono**, both under the SIL Open Font License 1.1, unmodified.
+Their notices are in `studio/public/fonts/byteowlz2/LICENSES.txt`.

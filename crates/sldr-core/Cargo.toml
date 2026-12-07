@@ -14,6 +14,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml_ng = "0.10"
 toml = { workspace = true }
+toml_edit = "0.22"
 anyhow = { workspace = true }
 thiserror = { workspace = true }
 walkdir = { workspace = true }
@@ -21,3 +22,6 @@ shellexpand = { workspace = true }
 fuzzy-matcher = { workspace = true }
 tracing = { workspace = true }
 schemars = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

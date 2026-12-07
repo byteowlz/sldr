@@ -117,6 +117,10 @@ pub struct ZoneDocument {
     pub flavor: Option<String>,
     /// Language the body and chrome were resolved for.
     pub language: String,
+    /// Every language the slide has a version of: its own language first,
+    /// then frontmatter translations and `::lang:xx::` body blocks. Editing
+    /// in any other language would overwrite the source, so it is refused.
+    pub languages: Vec<String>,
     pub zones: Vec<ZoneEntry>,
     pub unbound: Vec<Unbound>,
     pub geometry: Geometry,
@@ -266,6 +270,7 @@ pub fn zone_document(
         layout: layout.name.clone(),
         flavor: flavor.map(|f| f.name.clone()),
         language: opts.lang.unwrap_or(default_lang).to_lowercase(),
+        languages: slide.languages(default_lang),
         zones,
         unbound,
         geometry: Geometry {

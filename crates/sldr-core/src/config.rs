@@ -24,6 +24,34 @@ pub struct Config {
 
     #[serde(default)]
     pub matching: MatchingConfig,
+
+    #[serde(default)]
+    pub export: ExportConfig,
+}
+
+/// Headless-browser settings for PDF, PNG and PPTX exports.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ExportConfig {
+    /// Browser executable to render with. The `CHROME_BIN` environment
+    /// variable takes precedence. Unset: a chrome-headless-shell installed by
+    /// Playwright is preferred, then Chrome, Chromium, Edge or Brave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<String>,
+
+    /// Seconds one browser run (a PDF print, a screenshot) may take before
+    /// it is stopped and the export fails with an explanation.
+    #[serde(default = "default_browser_timeout")]
+    pub browser_timeout_seconds: u64,
+}
+
+fn default_browser_timeout() -> u64 {
+    120
+}
+
+impl Default for ExportConfig {
+    fn default() -> Self {
+        Self { browser: None, browser_timeout_seconds: default_browser_timeout() }
+    }
 }
 
 /// Core application settings
