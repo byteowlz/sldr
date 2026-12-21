@@ -50,7 +50,10 @@ fn default_browser_timeout() -> u64 {
 
 impl Default for ExportConfig {
     fn default() -> Self {
-        Self { browser: None, browser_timeout_seconds: default_browser_timeout() }
+        Self {
+            browser: None,
+            browser_timeout_seconds: default_browser_timeout(),
+        }
     }
 }
 
@@ -142,7 +145,6 @@ fn default_flavor() -> String {
 fn default_dev_port() -> String {
     "3030".to_string()
 }
-
 
 fn default_slide_dir() -> String {
     "~/sldr/slides".to_string()
@@ -361,9 +363,14 @@ impl Config {
     }
 
     /// Flavor search dirs, highest priority first:
-    /// library/flavors, then the configured extra flavor_dir.
+    /// library/flavors, then the configured extra flavor_dir, then the
+    /// system-wide `sldr/flavors` under each `XDG_DATA_DIRS` entry, so one
+    /// installed house style serves every account on a shared host.
     pub fn flavor_dirs(&self) -> Vec<PathBuf> {
-        vec![self.library().join("flavors"), self.flavor_dir()]
+        let mut dirs = vec![self.library().join("flavors"), self.flavor_dir()];
+        let data_dirs = std::env::var("XDG_DATA_DIRS").ok();
+        dirs.extend(system_flavor_dirs(data_dirs.as_deref()));
+        dirs
     }
 
     /// Layout dirs in *load* order (later loads override earlier ones, so
@@ -385,9 +392,72 @@ impl Config {
     }
 }
 
+/// `sldr/flavors` below each absolute `XDG_DATA_DIRS` entry, in order;
+/// the XDG default `/usr/local/share:/usr/share` when unset or empty.
+fn system_flavor_dirs(data_dirs: Option<&str>) -> Vec<PathBuf> {
+    let list = data_dirs
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or("/usr/local/share:/usr/share");
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for entry in list.split(':') {
+        let base = Path::new(entry);
+        let dir = base.join("sldr").join("flavors");
+        if base.is_absolute() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_flavor_dirs_follow_xdg_data_dirs_after_personal_ones() {
+        assert_eq!(
+            system_flavor_dirs(None),
+            vec![
+                PathBuf::from("/usr/local/share/sldr/flavors"),
+                PathBuf::from("/usr/share/sldr/flavors"),
+            ]
+        );
+        assert_eq!(
+            system_flavor_dirs(Some("/opt/data:relative:/opt/data")),
+            vec![PathBuf::from("/opt/data/sldr/flavors")]
+        );
+        let config = Config::default();
+        let dirs = config.flavor_dirs();
+        assert_eq!(dirs[0], config.library().join("flavors"));
+        assert_eq!(dirs[1], config.flavor_dir());
+        assert!(dirs.len() >= 3);
+    }
+
+    #[test]
+    fn a_personal_flavor_wins_over_the_system_one() {
+        let root = tempfile::tempdir().unwrap();
+        let personal = root.path().join("personal");
+        let system = root.path().join("system");
+        for (dir, accent) in [(&personal, "#111111"), (&system, "#222222")] {
+            std::fs::create_dir_all(dir.join("house")).unwrap();
+            std::fs::write(
+                dir.join("house/flavor.toml"),
+                format!("name = \"house\"\n[colors]\naccent = \"{accent}\"\n"),
+            )
+            .unwrap();
+        }
+        std::fs::create_dir_all(system.join("only-system")).unwrap();
+        std::fs::write(
+            system.join("only-system/flavor.toml"),
+            "name = \"only-system\"\n",
+        )
+        .unwrap();
+        let merged =
+            crate::flavor::FlavorCollection::load_from_dirs(&[personal.clone(), system]).unwrap();
+        assert_eq!(merged.names(), vec!["house", "only-system"]);
+        let house = merged.find("house").unwrap();
+        assert!(house.source_dir.as_ref().unwrap().starts_with(&personal));
+    }
 
     #[test]
     fn test_default_config() {

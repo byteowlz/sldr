@@ -4,25 +4,31 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- Exports no longer hang when the browser does: every headless-browser run (PDF print, screenshots, diagrams) is stopped after `[export] browser_timeout_seconds` (default 120) and the export fails with the reason (trx-6ztt). Playwright's `chrome-headless-shell` is now preferred when installed, and `[export] browser` in `config.toml` chooses the browser (`CHROME_BIN` still wins).
+## [0.12.0] - 2026-12-21
 
-- Studio rebuilt on the r3 design (document tabs, one command row, Edit and Assemble, side panel with Slide, Languages, Assistant and Review) in the byteowlz 2 look with the Oqto colour tokens; the Board and Composer screens are replaced.
+### Added
+- Studio rebuilt on the r3 design: document tabs, one command row, Edit and Assemble views, and a side panel with Slide, Languages, Assistant and Review, in the byteowlz 2 look with the Oqto colour tokens. It replaces the Board and Composer screens.
+- Studio: edit text on the rendered slide. Click a title, subtitle, body or column; the text is written to the line of Markdown that holds it, in the selected content language (`PUT /api/slides/{name}/zones/{zone}`). Stale files, flavor-owned footers and missing languages are refused rather than overwritten.
+- Studio: a slide used in several decks asks whether a change applies everywhere or only in the open deck; "only here" copies the slide for that deck first.
 - Studio library page: every deck as a card with date, occasion, owner, category, languages (complete or partial), size, reuse and last change; searchable and sortable.
-- Shared slides can now be changed only in the open deck: the Studio copies the slide for that deck first.
-- Layout choice from real previews of the slide in each layout; paste or drop images onto a slide.
-- `sldr proposal ls|add|keep|revert` and `/api/proposals`: assistants file proposals, people keep or revert them; nothing is written until kept.
-- `tools/deck-facts/suggest.py`: suggests deck categories and audiences with a TypeSafe decision model (dcsnmkr D3) and files them as proposals.
+- Studio: PDF and PowerPoint downloads from the Export menu (`GET /api/export/{deck}`, rendered by `sldr export`, regions that became pictures reported); layout choice from real previews; paste or drop images onto a slide.
+- Sharing: optional view-only (`SLDR_VIEW_TOKEN`) and assemble (`SLDR_ASSEMBLE_TOKEN`) tokens next to the edit token; `just studio [ADDR]` builds and serves Studio and API on one origin.
+- Deck facts: an optional `[about]` table per playlist (date, occasion, owner, audience, status, category, client); `sldr playlist about` and `PUT /api/decks/{file}/about` change only that table. `sldr playlist overview` and `GET /api/decks` derive languages and their coverage, missing entries, topics, shared slides and git dates.
+- Proposals: `sldr proposal ls|add|keep|revert` and `/api/proposals`. Assistants file changes, people keep or revert them; nothing is written until kept. `tools/deck-facts/suggest.py` suggests deck categories and audiences with a TypeSafe decision model and files them as proposals.
+- `sldr check [playlist] [--flavor NAME] [--strict]` reports SVG colours that ignore flavor tokens and low-contrast flavor tokens, without changing builds. Six bundled flavor palettes were adjusted to pass.
+- `[export] browser` and `[export] browser_timeout_seconds` in `config.toml`.
+- Flavors are also read from a system-wide folder (`sldr/flavors` under each `XDG_DATA_DIRS` entry, default `/usr/local/share:/usr/share`), after personal and library flavors, so one installed house style serves every account on a shared host.
 
-- Studio: edit on the slide. The Studio draws the slide's regions over the real render; click a title, subtitle, body or column, type, and the text is written to the line of Markdown that holds it, in the selected content language. Stale files, flavor-owned footers and missing languages are refused rather than overwritten, and slides used in several decks say so before saving (`PUT /api/slides/{name}/zones/{zone}`).
-- Studio: download a saved deck as PDF or PowerPoint from the Export menu (`GET /api/export/{deck}`), rendered by `sldr export`, with regions that became pictures reported.
-- Studio: share one server with colleagues using optional view-only (`SLDR_VIEW_TOKEN`) and assemble (`SLDR_ASSEMBLE_TOKEN`) tokens next to the edit token; `just studio [ADDR]` builds and serves it.
-- Studio: the slide stage stays centred at every window and panel size.
+### Changed
+- Exports prefer Playwright's `chrome-headless-shell` when installed (`CHROME_BIN`, then `[export] browser`, still win).
 - `sldr import --apply` and the Studio editor share one set of write rules (`sldr_renderer::edit`); the zone document lists the languages a slide carries.
 
-- `sldr check [playlist] [--flavor NAME] [--strict]` reports theme-incompatible SVG colors and low-contrast flavor tokens without changing normal builds. Six bundled flavor palettes adjust failing tokens to meet the thresholds.
-
-- Native and master-backed PowerPoint exports preserve a framed strip as one reported picture of the rendered region, rather than silently embedding only its first image.
-- HTML builds keep animated GIF and WebP images animated (copied or inlined as-is with every frame and the loop count) instead of converting them to a single-frame WebP; still images are still converted to WebP.
+### Fixed
+- Exports no longer hang when the browser does: every headless-browser run (PDF print, screenshots, diagrams) is stopped after the configured timeout (default 120 s) and the export fails with the reason.
+- PowerPoint opens decks with speaker notes without offering to repair them (schema-valid notes slides).
+- HTML builds keep animated GIF and WebP images animated instead of converting them to a single frame.
+- Native and master-backed PowerPoint exports keep every image of a framed strip (one reported picture of the rendered region) instead of silently dropping all but the first.
+- The Studio slide stage stays centred at every window and panel size.
 
 ## [0.11.0] - 2026-12-01
 
