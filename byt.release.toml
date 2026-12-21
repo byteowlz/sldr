@@ -18,7 +18,7 @@ formula = "sldr"
 
 [release.aur]
 pkgname = "sldr-bin"
-pkgdesc = "Modular markdown presentations powered by slidev"
+pkgdesc = "Modular Markdown presentations compiled to self-contained HTML, PDF and PowerPoint"
 license = "MIT"
 url = "https://github.com/byteowlz/sldr"
 provides = ["sldr"]

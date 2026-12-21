@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-21
+
+### Fixed
+- PowerPoint exports with speaker notes now include a notes master (with its own theme), listed in the presentation and linked from every notes slide. Without it, Microsoft PowerPoint could refuse to open decks that LibreOffice and Preview showed fine. Decks built on a PowerPoint template reuse the template's notes master when it has one.
+- The AUR package description no longer mentions Slidev.
+
 ## [0.12.0] - 2026-12-21
 
 ### Added

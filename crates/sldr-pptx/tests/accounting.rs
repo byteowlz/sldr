@@ -167,3 +167,66 @@ fn freeform_text_box_round_trips_strict() {
     assert_eq!(z.value.trim(), "Hello **there**");
     assert_eq!(z.changed, Some(false));
 }
+
+/// trx-v2mp: notes slides need a notes master, or PowerPoint refuses or
+/// repairs the deck. A native deck with notes gets one (with its own theme),
+/// listed in presentation.xml in schema order and linked from every notes
+/// slide; a deck without notes gets none.
+#[test]
+fn notes_get_a_notes_master_that_every_notes_slide_links_to() -> anyhow::Result<()> {
+    use anyhow::{ensure, Context};
+    let registry = LayoutRegistry::builtin();
+    let theme = Theme::from_flavor(&Default::default());
+    let slide = |notes: Option<&str>| -> anyhow::Result<SlideInput> {
+        Ok(SlideInput {
+            layout: registry.get("framed").context("framed layout")?,
+            fields: vec![("content".into(), ZoneContent::Markdown("- Body".into()))],
+            details: SlideDetails { notes: notes.map(str::to_string), ..Default::default() },
+        })
+    };
+    let read = |bytes: &[u8]| -> anyhow::Result<BTreeMap<String, String>> {
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
+        let mut parts = BTreeMap::new();
+        for i in 0..z.len() {
+            let mut f = z.by_index(i)?;
+            let mut s = String::new();
+            if f.read_to_string(&mut s).is_ok() { parts.insert(f.name().to_owned(), s); }
+        }
+        Ok(parts)
+    };
+
+    let bytes = build_deck(&theme, "Notes", &[slide(Some("First"))?, slide(None)?, slide(Some("Third"))?])?;
+    let parts = read(&bytes)?;
+    let part = |name: &str| parts.get(name).with_context(|| format!("missing {name}"));
+    let master = part("ppt/notesMasters/notesMaster1.xml")?;
+    let doc = roxmltree::Document::parse(master)?;
+    let clr = doc.descendants().find(|n| n.tag_name().name() == "clrMap").context("notes master has no clrMap")?;
+    ensure!(clr.attributes().count() == 12, "clrMap needs all twelve mappings");
+    for tb in doc.descendants().filter(|n| n.tag_name().name() == "txBody") {
+        ensure!(tb.children().any(|c| c.tag_name().name() == "p"), "txBody without a:p");
+    }
+    ensure!(part("ppt/notesMasters/_rels/notesMaster1.xml.rels")?.contains("Target=\"../theme/theme2.xml\""));
+    ensure!(part("ppt/theme/theme2.xml")? == part("ppt/theme/theme1.xml")?, "the notes theme copies the deck theme");
+    let ct = part("[Content_Types].xml")?;
+    ensure!(ct.contains("/ppt/notesMasters/notesMaster1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"));
+    ensure!(ct.contains("/ppt/theme/theme2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml"));
+    let pres = part("ppt/presentation.xml")?;
+    let order: Vec<usize> = ["</p:sldMasterIdLst>", "<p:notesMasterIdLst><p:notesMasterId r:id=\"rIdSldrNotesMaster\"/>", "<p:sldIdLst>"]
+        .iter().map(|s| pres.find(s).unwrap_or(usize::MAX)).collect();
+    ensure!(order[0] < order[1] && order[1] < order[2] && order[2] != usize::MAX, "notesMasterIdLst between sldMasterIdLst and sldIdLst: {pres}");
+    ensure!(part("ppt/_rels/presentation.xml.rels")?.contains("Id=\"rIdSldrNotesMaster\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster\" Target=\"notesMasters/notesMaster1.xml\""));
+    for n in [1, 3] {
+        let rels = part(&format!("ppt/notesSlides/_rels/notesSlide{n}.xml.rels"))?;
+        ensure!(rels.contains("/notesMaster\" Target=\"../notesMasters/notesMaster1.xml\""), "notes slide {n}: {rels}");
+    }
+    ensure!(!parts.contains_key("ppt/notesSlides/notesSlide2.xml"), "a slide without notes gets no notes slide");
+    ensure!(parts.keys().filter(|p| p.starts_with("ppt/notesMasters/") && p.ends_with(".xml")).count() == 1);
+    validate_package(&bytes)?.enforce(false)?;
+    let imported = import(&bytes)?;
+    ensure!(imported[0].notes.as_deref() == Some("First") && imported[2].notes.as_deref() == Some("Third"));
+
+    let plain = read(&build_deck(&theme, "Plain", &[slide(None)?])?)?;
+    ensure!(!plain.keys().any(|p| p.contains("notesMaster") || p == "ppt/theme/theme2.xml"), "no notes, no notes master");
+    ensure!(!plain["ppt/presentation.xml"].contains("notesMasterIdLst"));
+    Ok(())
+}

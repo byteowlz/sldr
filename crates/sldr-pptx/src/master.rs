@@ -807,6 +807,61 @@ mod tests {
         Ok(())
     }
 
+    /// trx-v2mp on the template path: a template without a notes master gets
+    /// one beside its own themes; a template with one keeps it, and every
+    /// notes slide links to that master instead of a second one.
+    #[test]
+    fn notes_on_a_template_use_its_notes_master_or_get_one() -> Result<()> {
+        use anyhow::ensure;
+        let registry = LayoutRegistry::builtin();
+        let layout = registry.get("framed").context("framed layout")?;
+        let slides = [SlideInput { layout, fields: vec![("headline".into(), ZoneContent::Text("Hi".into()))],
+            details: crate::SlideDetails { notes: Some("Say hello.".into()), ..Default::default() } }];
+
+        let out = build_deck_on_master(&synthetic_master(), &map(), "Deck", &slides)?;
+        let pkg = Package::read(&out.value)?;
+        pkg.validate()?;
+        let pres = read(&out.value, "ppt/presentation.xml");
+        ensure!(pres.contains("<p:notesMasterIdLst><p:notesMasterId r:id=\"rIdSldrNotesMaster\"/></p:notesMasterIdLst>"), "{pres}");
+        ensure!(read(&out.value, "ppt/notesMasters/_rels/notesMaster1.xml.rels").contains("../theme/theme2.xml"));
+        ensure!(read(&out.value, "ppt/theme/theme1.xml").contains("Org Theme"), "the template theme is untouched");
+        ensure!(read(&out.value, "ppt/notesSlides/_rels/notesSlide1.xml.rels").contains("../notesMasters/notesMaster1.xml"));
+
+        // A template that already has a notes master (named differently).
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(synthetic_master()))?;
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for i in 0..z.len() {
+            let mut f = z.by_index(i)?;
+            let mut data = Vec::new();
+            std::io::Read::read_to_end(&mut f, &mut data)?;
+            let name = f.name().to_string();
+            let data = match name.as_str() {
+                "ppt/presentation.xml" => String::from_utf8(data)?.replace("</p:sldMasterIdLst>",
+                    "</p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id=\"rId8\"/></p:notesMasterIdLst>").into_bytes(),
+                "ppt/_rels/presentation.xml.rels" => String::from_utf8(data)?.replace("</Relationships>",
+                    &format!("<Relationship Id=\"rId8\" Type=\"{RT}/notesMaster\" Target=\"notesMasters/orgNotes.xml\"/></Relationships>")).into_bytes(),
+                "[Content_Types].xml" => String::from_utf8(data)?.replace("</Types>",
+                    "<Override PartName=\"/ppt/notesMasters/orgNotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml\"/></Types>").into_bytes(),
+                _ => data,
+            };
+            w.start_file(name, zip::write::FileOptions::<()>::default())?;
+            w.write_all(&data)?;
+        }
+        w.start_file("ppt/notesMasters/orgNotes.xml", zip::write::FileOptions::<()>::default())?;
+        w.write_all(br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:notesMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:notesMaster>"#)?;
+        w.start_file("ppt/notesMasters/_rels/orgNotes.xml.rels", zip::write::FileOptions::<()>::default())?;
+        w.write_all(rels(&[("rId1", "theme", "../theme/theme1.xml")]).as_bytes())?;
+        let with_notes_master = w.finish()?.into_inner();
+
+        let out = build_deck_on_master(&with_notes_master, &map(), "Deck", &slides)?;
+        Package::read(&out.value)?.validate()?;
+        let names: Vec<String> = { let z = zip::ZipArchive::new(std::io::Cursor::new(&out.value))?; z.file_names().map(str::to_string).collect() };
+        ensure!(!names.iter().any(|n| n == "ppt/notesMasters/notesMaster1.xml" || n == "ppt/theme/theme2.xml"), "no second notes master: {names:?}");
+        ensure!(read(&out.value, "ppt/presentation.xml").matches("<p:notesMasterId ").count() == 1);
+        ensure!(read(&out.value, "ppt/notesSlides/_rels/notesSlide1.xml.rels").contains("Target=\"../notesMasters/orgNotes.xml\""));
+        Ok(())
+    }
+
     #[test]
     fn explicit_layout_selectors_export_both_candidates_and_reimport_strictly() -> Result<()> {
         let input = duplicate_layout_master()?;
