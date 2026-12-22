@@ -32,6 +32,10 @@ if (window.location.search.includes('print')) {
     });
     // The presenter's shared beforeprint hook handles language selection,
     // per-page logos and fitting at final print geometry (also for Ctrl+P).
+    // Run it now as well: per-page logo images added only at beforeprint keep
+    // headless Chrome's virtual-time budget from expiring and the print hangs
+    // (Chrome 158+). It is idempotent, so the later beforeprint is a no-op.
+    if (window.__sldrPreparePrint) window.__sldrPreparePrint();
     // Hide toolbar and nav
     var toolbar = document.querySelector('.sldr-toolbar');
     if (toolbar) toolbar.style.display = 'none';
@@ -1312,6 +1316,25 @@ fn allocate_port() -> Result<u16> {
 #[cfg(test)]
 mod bake_tests {
     use super::*;
+
+    /// trx-6ztt (Chrome 158+): logos added to every page only at `beforeprint`
+    /// keep headless Chrome's virtual-time budget from expiring, so the PDF
+    /// print hangs. The export page must prepare print at load instead, and
+    /// the presenter must expose the preparation for it.
+    #[test]
+    fn the_pdf_page_prepares_print_at_load() -> anyhow::Result<()> {
+        use anyhow::ensure;
+        let mut renderer = sldr_renderer::HtmlRenderer::new(sldr_renderer::RenderConfig::default());
+        renderer.add_slide(&sldr_core::slide::Slide::from_str("s", "s.md", "---\ntitle: T\n---\nBody\n"))?;
+        let html = inject_print_prep(&renderer.render()?);
+        let exposed = html.find("window.__sldrPreparePrint = preparePrint;");
+        let called = html.find("if (window.__sldrPreparePrint) window.__sldrPreparePrint();");
+        ensure!(exposed.is_some(), "the presenter must expose preparePrint");
+        ensure!(called.is_some_and(|c| exposed.is_some_and(|e| c > e)), "the print page must call it after the presenter defines it");
+        let on_load = html.find("document.addEventListener('DOMContentLoaded'").unwrap_or(usize::MAX);
+        ensure!(called.is_some_and(|c| c > on_load), "the call runs at DOMContentLoaded");
+        Ok(())
+    }
 
     #[test]
     fn crop_regions_cuts_the_zone_box_out_of_the_render() {

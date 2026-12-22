@@ -921,6 +921,10 @@
     setUnit(slides[current]);
     fitSlide(slides[current]);
   }
+  // sldr's own PDF export prepares at load (see PRINT_PREP_SCRIPT): images
+  // inserted during beforeprint keep headless Chrome's virtual-time budget
+  // from expiring, so the print never finishes (Chrome 158+, trx-6ztt).
+  window.__sldrPreparePrint = preparePrint;
   window.addEventListener('beforeprint', preparePrint);
   window.addEventListener('afterprint', finishPrint);
   window.matchMedia('print').addEventListener('change', function (event) {

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-22
+
+### Fixed
+- PDF export no longer hangs on decks whose flavor has logos with Chrome 158 or newer: the export page now adds the per-page logos when it loads, instead of when printing starts, which kept Chrome's settle timer from ever running out.
+
 ## [0.12.1] - 2026-12-21
 
 ### Fixed
